@@ -10,6 +10,9 @@ const getBasePath = () => {
 }
 
 const nextConfig: NextConfig = {
+  // Allows production verification to run alongside `next dev` without
+  // competing for the same generated manifests.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   basePath: getBasePath(),
 
   env: {

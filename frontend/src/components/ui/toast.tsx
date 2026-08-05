@@ -23,20 +23,20 @@ export function ToastProvider() {
           backdropFilter: 'blur(20px)',
           border: '1px solid rgba(255, 255, 255, 0.6)',
           boxShadow: '0 8px 30px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.03)',
-          color: '#141A42',
+          color: 'hsl(var(--primary))',
           fontSize: '14px',
           maxWidth: '400px',
         },
         success: {
           iconTheme: {
-            primary: '#10B981',
-            secondary: '#FFFFFF',
+            primary: 'hsl(var(--success))',
+            secondary: 'hsl(var(--card))',
           },
         },
         error: {
           iconTheme: {
-            primary: '#EF4444',
-            secondary: '#FFFFFF',
+            primary: 'hsl(var(--destructive))',
+            secondary: 'hsl(var(--card))',
           },
         },
       }}
@@ -77,7 +77,10 @@ export const toast = {
             onClick={() => hotToast.dismiss(t.id)}
             className='flex-shrink-0 rounded-lg p-1 transition-colors hover:bg-black/[0.04]'
           >
-            <Icons.close className='h-4 w-4 text-muted-foreground' />
+            <Icons.close
+              className='h-4 w-4 text-muted-foreground'
+              strokeWidth={1.5}
+            />
           </button>
         </div>
       ),
@@ -115,7 +118,10 @@ export const toast = {
             onClick={() => hotToast.dismiss(t.id)}
             className='flex-shrink-0 rounded-lg p-1 transition-colors hover:bg-black/[0.04]'
           >
-            <Icons.close className='h-4 w-4 text-muted-foreground' />
+            <Icons.close
+              className='h-4 w-4 text-muted-foreground'
+              strokeWidth={1.5}
+            />
           </button>
         </div>
       ),
@@ -153,7 +159,10 @@ export const toast = {
             onClick={() => hotToast.dismiss(t.id)}
             className='flex-shrink-0 rounded-lg p-1 transition-colors hover:bg-black/[0.04]'
           >
-            <Icons.close className='h-4 w-4 text-muted-foreground' />
+            <Icons.close
+              className='h-4 w-4 text-muted-foreground'
+              strokeWidth={1.5}
+            />
           </button>
         </div>
       ),
@@ -191,7 +200,10 @@ export const toast = {
             onClick={() => hotToast.dismiss(t.id)}
             className='flex-shrink-0 rounded-lg p-1 transition-colors hover:bg-black/[0.04]'
           >
-            <Icons.close className='h-4 w-4 text-muted-foreground' />
+            <Icons.close
+              className='h-4 w-4 text-muted-foreground'
+              strokeWidth={1.5}
+            />
           </button>
         </div>
       ),
@@ -205,4 +217,3 @@ export const toast = {
   // Dismiss
   dismiss: hotToast.dismiss,
 }
-

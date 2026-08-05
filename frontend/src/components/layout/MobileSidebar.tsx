@@ -23,8 +23,18 @@ const navItems = [
     ],
   },
   {
+    title: 'AI Intelligence',
+    items: [
+      { href: '/ai/manager', label: 'AI Manager', icon: Icons.bot },
+      { href: '/ai/policies', label: 'AI Policies', icon: Icons.brain },
+      { href: '/ai/insights', label: 'AI Insights', icon: Icons.lightbulb },
+    ],
+  },
+  {
     title: 'System',
     items: [
+      { href: '/data-manager', label: 'Data Manager', icon: Icons.network },
+      { href: '/admin/audit', label: 'Audit Log', icon: Icons.shield },
       { href: '/settings', label: 'Settings', icon: Icons.settings },
     ],
   },
@@ -57,7 +67,7 @@ function NavLink({ href, icon: Icon, children, onClick }: NavLinkProps) {
         strokeWidth={1.5}
         className={cn(
           'h-5 w-5 shrink-0',
-          isActive ? 'text-white' : 'text-brand-muted'
+          isActive ? 'text-brand-cornflower' : 'text-brand-muted'
         )}
       />
       <span>{children}</span>
@@ -76,11 +86,7 @@ export function MobileSidebar({ isOpen, onClose }: MobileSidebarProps) {
       <SheetContent side='left' className='w-72 p-0 md:hidden'>
         {/* Header */}
         <SheetHeader className='flex h-20 flex-row items-center justify-between border-b border-black/[0.04] px-4'>
-          <Link
-            href='/'
-            className='flex items-center gap-3'
-            onClick={onClose}
-          >
+          <Link href='/' className='flex items-center gap-3' onClick={onClose}>
             <div className='flex h-10 w-10 items-center justify-center rounded-xl bg-brand-navy shadow-soft'>
               <Logomark variant='light' size={24} />
             </div>
@@ -101,10 +107,7 @@ export function MobileSidebar({ isOpen, onClose }: MobileSidebarProps) {
           aria-label='Mobile navigation'
         >
           {navItems.map((section, sectionIndex) => (
-            <div
-              key={section.title}
-              className={cn(sectionIndex > 0 && 'mt-6')}
-            >
+            <div key={section.title} className={cn(sectionIndex > 0 && 'mt-6')}>
               <p className='mb-2 px-4 text-[10px] font-semibold uppercase tracking-widest text-brand-muted/70'>
                 {section.title}
               </p>
@@ -127,4 +130,3 @@ export function MobileSidebar({ isOpen, onClose }: MobileSidebarProps) {
     </Sheet>
   )
 }
-

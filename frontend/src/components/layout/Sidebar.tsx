@@ -68,6 +68,7 @@ const navItems: NavSection[] = [
   {
     title: 'AI Intelligence',
     items: [
+      { href: '/ai/manager', label: 'AI Manager', icon: Icons.bot },
       { href: '/ai/policies', label: 'AI Policies', icon: Icons.brain },
       { href: '/ai/insights', label: 'AI Insights', icon: Icons.lightbulb },
     ],
@@ -75,6 +76,13 @@ const navItems: NavSection[] = [
   {
     title: 'System',
     items: [
+      { href: '/data-manager', label: 'Data Manager', icon: Icons.network },
+      {
+        href: '/admin/audit',
+        label: 'Audit Log',
+        icon: Icons.shield,
+        adminOnly: true,
+      },
       { href: '/settings', label: 'Settings', icon: Icons.settings },
     ],
   },
@@ -117,7 +125,7 @@ function NavLink({
         className={cn(
           'h-5 w-5 shrink-0 transition-all duration-200',
           isActive
-            ? 'text-white'
+            ? 'text-brand-cornflower'
             : 'text-brand-muted group-hover:scale-110 group-hover:text-brand-navy'
         )}
       />
@@ -202,7 +210,7 @@ function SidebarUser({ isCollapsed }: { isCollapsed: boolean }) {
           className='shrink-0 text-brand-muted hover:text-brand-navy'
           title='Sign Out'
         >
-          <Icons.logout className='h-4 w-4' />
+          <Icons.logout className='h-4 w-4' strokeWidth={1.5} />
         </Button>
       )}
     </div>
@@ -239,7 +247,7 @@ export function Sidebar() {
           'shadow-[inset_-1px_0_0_rgba(255,255,255,0.8)]',
           // Width transition
           'transition-all duration-300 ease-out',
-          isCollapsed ? 'w-16' : 'w-64'
+          isCollapsed ? 'w-16' : 'w-[260px]'
         )}
       >
         {/* Logo Section */}
@@ -322,10 +330,10 @@ export function Sidebar() {
                 aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               >
                 {isCollapsed ? (
-                  <Icons.panelOpen className='h-4 w-4' />
+                  <Icons.panelOpen className='h-4 w-4' strokeWidth={1.5} />
                 ) : (
                   <>
-                    <Icons.panelClose className='h-4 w-4' />
+                    <Icons.panelClose className='h-4 w-4' strokeWidth={1.5} />
                     <span className='ml-2'>Collapse</span>
                   </>
                 )}
@@ -342,4 +350,3 @@ export function Sidebar() {
     </TooltipProvider>
   )
 }
-

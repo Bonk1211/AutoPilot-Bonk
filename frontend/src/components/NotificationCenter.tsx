@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { apiClient } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import { Icons } from '@/components/ui/icons'
 import {
@@ -22,33 +23,30 @@ interface Notification {
   read: boolean
 }
 
-// Mock notifications - in real app, this would come from a store/API
-const mockNotifications: Notification[] = [
-  {
-    id: '1',
-    type: 'success',
-    title: 'Diagnostics Complete',
-    message: 'All systems are running normally.',
-    timestamp: new Date(Date.now() - 5 * 60 * 1000), // 5 min ago
-    read: false,
-  },
-  {
-    id: '2',
-    type: 'info',
-    title: 'New Feature Available',
-    message: 'Check out the new workbench improvements.',
-    timestamp: new Date(Date.now() - 30 * 60 * 1000), // 30 min ago
-    read: false,
-  },
-  {
-    id: '3',
-    type: 'warning',
-    title: 'Token Expiring Soon',
-    message: 'Your access token will expire in 24 hours.',
-    timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000), // 2 hours ago
-    read: true,
-  },
-]
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+
+const asString = (value: unknown, fallback = '') =>
+  typeof value === 'string' ? value : value == null ? fallback : String(value)
+
+function activityRows(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload
+  const row = asRecord(payload)
+  for (const key of ['activity', 'activities', 'events', 'items', 'data']) {
+    if (Array.isArray(row[key])) return row[key] as unknown[]
+  }
+  return []
+}
+
+function notificationType(status: string): NotificationType {
+  if (['failed', 'error', 'blocked'].includes(status)) return 'error'
+  if (['warning', 'escalated', 'pending_approval'].includes(status))
+    return 'warning'
+  if (['completed', 'success', 'resolved'].includes(status)) return 'success'
+  return 'info'
+}
 
 const typeConfig: Record<
   NotificationType,
@@ -140,7 +138,61 @@ function NotificationItem({
 }
 
 export function NotificationCenter() {
-  const [notifications, setNotifications] = React.useState(mockNotifications)
+  const [notifications, setNotifications] = React.useState<Notification[]>([])
+
+  React.useEffect(() => {
+    let active = true
+
+    const loadNotifications = async () => {
+      try {
+        const payload = await apiClient.get<unknown>('/api/agent/activity')
+        if (!active) return
+        setNotifications((current) => {
+          const readIds = new Set(
+            current
+              .filter((notification) => notification.read)
+              .map(({ id }) => id)
+          )
+          return activityRows(payload)
+            .slice(0, 10)
+            .map((value, index) => {
+              const row = asRecord(value)
+              const id = asString(
+                row.id ?? row.activity_id,
+                `activity-${index}`
+              )
+              const status = asString(row.status, 'activity').toLowerCase()
+              return {
+                id,
+                type: notificationType(status),
+                title: asString(
+                  row.agent_name ?? row.agent ?? row.operator,
+                  'Orchestrator'
+                ),
+                message: asString(
+                  row.message ?? row.detail ?? row.description,
+                  status.replaceAll('_', ' ')
+                ),
+                timestamp: new Date(
+                  asString(row.timestamp ?? row.created_at ?? row.ts) ||
+                    Date.now()
+                ),
+                read: readIds.has(id),
+              }
+            })
+        })
+      } catch {
+        // The dashboard surfaces request errors; notifications fail quietly.
+      }
+    }
+
+    void loadNotifications()
+    const timer = window.setInterval(() => void loadNotifications(), 15000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [])
 
   const unreadCount = notifications.filter((n) => !n.read).length
 
@@ -201,7 +253,10 @@ export function NotificationCenter() {
           {notifications.length === 0 ? (
             <div className='py-8 text-center'>
               <div className='mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-muted/50'>
-                <Icons.checkCircle className='h-6 w-6 text-muted-foreground' />
+                <Icons.checkCircle
+                  className='h-6 w-6 text-muted-foreground'
+                  strokeWidth={1.5}
+                />
               </div>
               <p className='text-sm font-medium text-foreground'>
                 All caught up!
@@ -222,20 +277,7 @@ export function NotificationCenter() {
             </div>
           )}
         </div>
-
-        {/* Footer */}
-        {notifications.length > 0 && (
-          <div className='border-t border-border/50 p-2'>
-            <Button
-              variant='ghost'
-              className='w-full text-brand-navy'
-            >
-              View all notifications
-            </Button>
-          </div>
-        )}
       </PopoverContent>
     </Popover>
   )
 }
-

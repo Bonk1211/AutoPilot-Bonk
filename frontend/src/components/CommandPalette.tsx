@@ -12,17 +12,6 @@ interface CommandPaletteProps {
   onOpenChange?: (open: boolean) => void
 }
 
-// Recent items (would come from localStorage/state in real app)
-const recentItems = [
-  { id: 'recent-1', label: 'Dashboard', icon: Icons.dashboard, href: '/' },
-  {
-    id: 'recent-2',
-    label: 'Run Diagnostics',
-    icon: Icons.activity,
-    action: 'diagnostics',
-  },
-]
-
 // Navigation items
 const navigationItems = [
   {
@@ -38,6 +27,12 @@ const navigationItems = [
     href: '/workbench',
   },
   {
+    id: 'ai-manager',
+    label: 'Go to AI Manager',
+    icon: Icons.bot,
+    href: '/ai/manager',
+  },
+  {
     id: 'ai-policies',
     label: 'Go to AI Policies',
     icon: Icons.brain,
@@ -50,33 +45,27 @@ const navigationItems = [
     href: '/ai/insights',
   },
   {
+    id: 'data-manager',
+    label: 'Go to Data Manager',
+    icon: Icons.network,
+    href: '/data-manager',
+  },
+  {
+    id: 'audit',
+    label: 'Go to Audit Log',
+    icon: Icons.shield,
+    href: '/admin/audit',
+  },
+  {
     id: 'settings',
     label: 'Go to Settings',
     icon: Icons.settings,
     href: '/settings',
   },
-  {
-    id: 'brand',
-    label: 'Go to Brand & Design',
-    icon: Icons.palette,
-    href: '/brand',
-  },
 ]
 
 // Action items
 const actionItems = [
-  {
-    id: 'new-task',
-    label: 'Create New Task',
-    icon: Icons.plus,
-    action: 'new-task',
-  },
-  {
-    id: 'run-diagnostics',
-    label: 'Run Diagnostics',
-    icon: Icons.activity,
-    action: 'diagnostics',
-  },
   {
     id: 'refresh',
     label: 'Refresh Data',
@@ -96,27 +85,9 @@ const settingsItems = [
   { id: 'help', label: 'Help & Support', icon: Icons.help, action: 'help' },
 ]
 
-// Debounce hook
-function useDebounce<T>(value: T, delay: number): T {
-  const [debouncedValue, setDebouncedValue] = React.useState<T>(value)
-
-  React.useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedValue(value)
-    }, delay)
-
-    return () => {
-      clearTimeout(handler)
-    }
-  }, [value, delay])
-
-  return debouncedValue
-}
-
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const [isOpen, setIsOpen] = React.useState(false)
   const [search, setSearch] = React.useState('')
-  const debouncedSearch = useDebounce(search, 150)
   const router = useRouter()
   const inputRef = React.useRef<HTMLInputElement>(null)
 
@@ -161,9 +132,6 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         case 'refresh':
           window.location.reload()
           break
-        case 'diagnostics':
-          // TODO: Implement diagnostics action
-          break
         case 'help':
           // TODO: Implement help action
           break
@@ -184,7 +152,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         >
           {/* Search Input */}
           <div className='flex items-center border-b border-border/50 px-4'>
-            <Icons.search className='h-4 w-4 shrink-0 text-muted-foreground' />
+            <Icons.search
+              className='h-4 w-4 shrink-0 text-muted-foreground'
+              strokeWidth={1.5}
+            />
             <Command.Input
               ref={inputRef}
               value={search}
@@ -210,35 +181,6 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
             <Command.Empty className='py-6 text-center text-sm text-muted-foreground'>
               No results found.
             </Command.Empty>
-
-            {/* Recent - only show when no search */}
-            {!debouncedSearch && (
-              <Command.Group
-                heading='Recent'
-                className='px-2 py-1.5 text-xs font-semibold text-muted-foreground'
-              >
-                {recentItems.map((item) => (
-                  <Command.Item
-                    key={item.id}
-                    value={`recent-${item.label}`}
-                    onSelect={() => handleSelect(item)}
-                    className={cn(
-                      'flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5',
-                      'text-sm text-foreground',
-                      'aria-selected:bg-brand-navy aria-selected:text-white',
-                      'transition-colors'
-                    )}
-                  >
-                    <Icons.clock
-                      className='h-4 w-4 text-muted-foreground'
-                      strokeWidth={1.5}
-                    />
-                    <item.icon className='h-4 w-4' strokeWidth={1.5} />
-                    <span>{item.label}</span>
-                  </Command.Item>
-                ))}
-              </Command.Group>
-            )}
 
             {/* Navigation */}
             <Command.Group
@@ -338,4 +280,3 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     </Dialog>
   )
 }
-

@@ -5,7 +5,11 @@ import { useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { Providers } from './providers'
 import { Header } from '@/components/layout/Header'
-import { Sidebar, SidebarProvider, useSidebar } from '@/components/layout/Sidebar'
+import {
+  Sidebar,
+  SidebarProvider,
+  useSidebar,
+} from '@/components/layout/Sidebar'
 import { MobileSidebar } from '@/components/layout/MobileSidebar'
 import { VisualPattern } from '@/components/brand'
 import { Funnel_Display, Geologica } from 'next/font/google'
@@ -69,7 +73,7 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
         className={cn(
           'min-h-screen',
           // Offset for fixed sidebar - responds to collapse state
-          isCollapsed ? 'md:pl-16' : 'md:pl-64',
+          isCollapsed ? 'md:pl-16' : 'md:pl-[260px]',
           // Transition for sidebar collapse
           'transition-all duration-300 ease-out'
         )}
@@ -109,7 +113,10 @@ export default function RootLayout({
     <html lang='en' className='light' suppressHydrationWarning>
       <head>
         <title>AutoPilot Command Center</title>
-        <meta name='description' content='AI Command Center — Build, govern, and monitor your AI workforce' />
+        <meta
+          name='description'
+          content='AI Command Center — Build, govern, and monitor your AI workforce'
+        />
       </head>
       <body
         className={cn(
