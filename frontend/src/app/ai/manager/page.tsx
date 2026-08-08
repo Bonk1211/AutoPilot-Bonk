@@ -1,8 +1,17 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import { useAIManager, type AIManagerMessage } from '@/context/AIManagerContext'
 import { Button } from '@/components/ui/button'
@@ -20,6 +29,32 @@ const quickPrompts = [
   'Which disruption needs attention first?',
   'Show the latest orchestration failures',
 ]
+
+function ManagerMarkdown({ content }: { content: string }) {
+  return (
+    <div className='prose prose-sm max-w-none break-words text-foreground prose-headings:mb-2 prose-headings:mt-5 prose-headings:font-display prose-headings:text-primary first:prose-headings:mt-0 prose-p:my-2 prose-p:leading-6 first:prose-p:mt-0 last:prose-p:mb-0 prose-a:text-brand-purple prose-a:underline prose-a:underline-offset-2 hover:prose-a:text-brand-cornflower prose-blockquote:my-3 prose-blockquote:border-brand-cornflower/50 prose-blockquote:text-muted-foreground prose-strong:font-semibold prose-strong:text-primary prose-code:rounded prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-[0.82em] prose-code:text-primary prose-code:before:content-none prose-code:after:content-none prose-pre:my-3 prose-pre:max-w-full prose-pre:overflow-x-auto prose-pre:rounded-xl prose-pre:bg-primary prose-pre:text-primary-foreground prose-ol:my-3 prose-ul:my-3 prose-li:my-1 prose-li:marker:text-brand-cornflower prose-table:my-0 prose-th:bg-muted/70 prose-th:px-3 prose-th:py-2 prose-td:px-3 prose-td:py-2'>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ node, ...props }) => {
+            void node
+            return <a {...props} target='_blank' rel='noreferrer noopener' />
+          },
+          table: ({ node, ...props }) => {
+            void node
+            return (
+              <div className='my-3 max-w-full overflow-x-auto rounded-xl border border-border'>
+                <table {...props} />
+              </div>
+            )
+          },
+        }}
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  )
+}
 
 function threadDate(value?: string) {
   if (!value) return ''
@@ -210,15 +245,54 @@ export default function AIManagerPage() {
     triggerMessage,
     dismissError,
   } = useAIManager()
-  const messagesEnd = useRef<HTMLDivElement>(null)
+  const messagesViewport = useRef<HTMLDivElement>(null)
+  const shouldFollowMessages = useRef(true)
+  const previousMessageCount = useRef(0)
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false)
+
+  const scrollToLatest = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const viewport = messagesViewport.current
+    if (!viewport) return
+    shouldFollowMessages.current = true
+    setShowJumpToLatest(false)
+    viewport.scrollTo({ top: viewport.scrollHeight, behavior })
+  }, [])
+
+  const handleMessagesScroll = useCallback(() => {
+    const viewport = messagesViewport.current
+    if (!viewport) return
+    const distanceFromBottom =
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+    const isNearBottom = distanceFromBottom <= 72
+    shouldFollowMessages.current = isNearBottom
+    setShowJumpToLatest(!isNearBottom)
+  }, [])
 
   useEffect(() => {
     void initialize()
   }, [initialize])
 
   useEffect(() => {
-    messagesEnd.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    shouldFollowMessages.current = true
+    previousMessageCount.current = 0
+    setShowJumpToLatest(false)
+  }, [activeThreadId])
+
+  useEffect(() => {
+    const hasNewMessage = messages.length > previousMessageCount.current
+    const latestMessage = messages[messages.length - 1]
+    previousMessageCount.current = messages.length
+
+    // A submitted user message should always remain visible. Streaming updates
+    // only follow while the reader is already near the bottom.
+    if (hasNewMessage && latestMessage?.role === 'user') {
+      shouldFollowMessages.current = true
+    }
+    if (!shouldFollowMessages.current) return
+
+    const frame = window.requestAnimationFrame(() => scrollToLatest('auto'))
+    return () => window.cancelAnimationFrame(frame)
+  }, [messages, scrollToLatest])
 
   const trigger = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -443,8 +517,13 @@ export default function AIManagerPage() {
               </span>
             </div>
           </CardHeader>
-          <CardContent className='flex flex-1 flex-col p-0'>
-            <div className='min-h-0 flex-1 space-y-5 overflow-y-auto bg-muted/10 p-4 sm:p-6'>
+          <CardContent className='relative flex min-h-0 flex-1 flex-col p-0'>
+            <div
+              ref={messagesViewport}
+              onScroll={handleMessagesScroll}
+              className='min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-muted/10 p-4 [scrollbar-gutter:stable] sm:p-6'
+              aria-label='Conversation messages'
+            >
               {isThreadLoading ? (
                 <div className='flex h-full min-h-80 items-center justify-center'>
                   <div className='flex items-center gap-2 text-sm text-muted-foreground'>
@@ -521,15 +600,21 @@ export default function AIManagerPage() {
                           </span>
                         )}
                       </p>
-                      <p
-                        className='whitespace-pre-wrap text-sm leading-6'
+                      <div
+                        className='text-sm leading-6'
                         aria-live={message.streaming ? 'polite' : undefined}
                       >
-                        {message.content}
+                        {message.role === 'manager' ? (
+                          <ManagerMarkdown content={message.content} />
+                        ) : (
+                          <p className='whitespace-pre-wrap break-words'>
+                            {message.content}
+                          </p>
+                        )}
                         {message.streaming && (
                           <span className='ml-1 inline-block h-4 w-1 animate-pulse rounded-full bg-brand-cornflower align-middle' />
                         )}
-                      </p>
+                      </div>
                       {message.role === 'manager' &&
                         message.liveSteps &&
                         message.liveSteps.length > 0 && (
@@ -567,8 +652,19 @@ export default function AIManagerPage() {
                   </div>
                 ))
               )}
-              <div ref={messagesEnd} />
+              <div aria-hidden='true' />
             </div>
+            {showJumpToLatest && (
+              <button
+                type='button'
+                onClick={() => scrollToLatest('smooth')}
+                className='focus-ring absolute bottom-[7.75rem] right-5 z-10 inline-flex items-center gap-2 rounded-full border border-brand-cornflower/30 bg-card/95 px-3 py-2 text-xs font-semibold text-primary shadow-float backdrop-blur transition-colors hover:border-brand-cornflower/60 hover:bg-accent/15 sm:right-7'
+                aria-label='Jump to the latest message'
+              >
+                <Icons.chevronDown className='h-4 w-4' strokeWidth={1.75} />
+                Latest
+              </button>
+            )}
             <form
               onSubmit={trigger}
               className='border-t border-border bg-card p-4'

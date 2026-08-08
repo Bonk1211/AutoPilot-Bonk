@@ -188,6 +188,108 @@ async def auto_json(response: httpx.Response) -> Any:
         ) from exc
 
 
+def _form_value(value: Any) -> str:
+    """Render a Python value the way the Auto multipart API expects it."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+async def _declared_inputs(
+    client: httpx.AsyncClient,
+    base_url: str,
+    headers: dict[str, str],
+    workflow_id: str,
+) -> list[dict[str, Any]]:
+    """Read the workflow's published input definitions."""
+    response = await client.get(
+        f"{base_url}/api/v1/workflows/{workflow_id}", headers=headers
+    )
+    payload = await auto_json(response)
+    definition = payload.get("workflow") if isinstance(payload, dict) else None
+    inputs = definition.get("inputs") if isinstance(definition, dict) else None
+    return [entry for entry in inputs if isinstance(entry, dict)] if inputs else []
+
+
+async def _execution_fields(
+    client: httpx.AsyncClient,
+    base_url: str,
+    headers: dict[str, str],
+    workflow_id: str,
+    overrides: dict[str, Any],
+) -> list[tuple[str, tuple[None, str]]]:
+    """Build an execution request from published inputs and caller overrides."""
+    declared = await _declared_inputs(client, base_url, headers, workflow_id)
+    fields: list[tuple[str, tuple[None, str]]] = [("workflowId", (None, workflow_id))]
+    for spec in declared:
+        name = spec.get("name")
+        if not name:
+            continue
+        if name in overrides:
+            value = overrides[name]
+        elif spec.get("value") is not None:
+            value = spec.get("value")
+        else:
+            value = spec.get("default")
+        if value is not None:
+            fields.append((f"inputs[{name}]", (None, _form_value(value))))
+    return fields
+
+
+async def trigger_workflow_run(
+    workflow_id: str, overrides: dict[str, Any]
+) -> dict[str, Any]:
+    """Start an Auto workflow and return once its run has been registered."""
+    base_url, api_key, _, active_org = auto_settings()
+    headers = auto_headers(api_key, active_org)
+    timeout = float(os.getenv("AUTO_API_TIMEOUT_SECONDS", "120"))
+    run: dict[str, Any] = {}
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            fields = await _execution_fields(
+                client, base_url, headers, workflow_id, overrides
+            )
+            async with client.stream(
+                "POST",
+                f"{base_url}/api/v1/workflow-runs/execute/stream",
+                headers=headers,
+                files=fields,
+            ) as response:
+                if response.status_code >= 400:
+                    await response.aread()
+                    raise HTTPException(
+                        status_code=502,
+                        detail=(
+                            f"Auto Workflow API returned HTTP {response.status_code}"
+                        ),
+                    )
+                event = ""
+                async for line in response.aiter_lines():
+                    if line.startswith("event:"):
+                        event = line.split(":", 1)[1].strip()
+                    elif line.startswith("data:") and event == "workflow-run":
+                        try:
+                            payload = json.loads(line.split(":", 1)[1].strip())
+                        except ValueError:
+                            continue
+                        content = payload.get("content")
+                        run = content if isinstance(content, dict) else payload
+                        break
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=502, detail="Unable to reach Auto Workflow API"
+        ) from exc
+
+    run_id = run.get("workflowRunId") or run.get("id")
+    status = run.get("status") or "accepted"
+    return {
+        **run,
+        "run_id": str(run_id) if run_id is not None else None,
+        "status": str(status),
+    }
+
+
 async def list_workflow_integrations(max_workflows: int = 50) -> list[dict[str, Any]]:
     """Discover services declared by the live Auto workflow graph.
 

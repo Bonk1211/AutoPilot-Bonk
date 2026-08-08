@@ -1112,6 +1112,275 @@ function breachLabel(hours?: number) {
   return `${(hours / 24).toFixed(1)}d`
 }
 
+const COMPLETED_TIMELINE_STATUSES = new Set([
+  'complete',
+  'completed',
+  'resolved',
+  'success',
+  'succeeded',
+])
+const BREACHED_TIMELINE_STATUSES = new Set([
+  'breached',
+  'failed',
+  'missed',
+  'overdue',
+])
+
+function timelineTimestamp(value?: string) {
+  if (!value) return undefined
+  const timestamp = new Date(value).getTime()
+  return Number.isFinite(timestamp) ? timestamp : undefined
+}
+
+function timelineDate(value?: string) {
+  const timestamp = timelineTimestamp(value)
+  if (timestamp == null) return 'Time not reported'
+  return new Intl.DateTimeFormat('en-MY', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(timestamp)
+}
+
+function timelineDuration(milliseconds: number) {
+  const totalMinutes = Math.max(0, Math.round(Math.abs(milliseconds) / 60000))
+  if (totalMinutes < 1) return 'now'
+  if (totalMinutes < 60) return `${totalMinutes}m`
+  const totalHours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  if (totalHours < 48) {
+    return minutes ? `${totalHours}h ${minutes}m` : `${totalHours}h`
+  }
+  const days = Math.floor(totalHours / 24)
+  const hours = totalHours % 24
+  return hours ? `${days}d ${hours}h` : `${days}d`
+}
+
+function timelineRelative(value?: string, now = Date.now()) {
+  const timestamp = timelineTimestamp(value)
+  if (timestamp == null) return 'Unscheduled'
+  const difference = timestamp - now
+  if (Math.abs(difference) < 60000) return 'Now'
+  const duration = timelineDuration(difference)
+  return difference > 0 ? `In ${duration}` : `${duration} ago`
+}
+
+function timelineMeaning(event: TimelineEvent) {
+  if (event.detail) return event.detail
+  const label = event.label.toLowerCase()
+  if (label.includes('notice') || label.includes('received')) {
+    return 'The disruption was detected and the response clock started.'
+  }
+  if (label.includes('cut-off') || label.includes('cutoff')) {
+    return 'Complete the required action before this time to keep the recovery path open.'
+  }
+  if (label.includes('safety') || label.includes('stock')) {
+    return 'Inventory cover is expected to fall below the safe operating level.'
+  }
+  if (
+    label.includes('customer') ||
+    label.includes('delivery') ||
+    label.includes('promise')
+  ) {
+    return 'Customer service commitments become at risk at this point.'
+  }
+  if (COMPLETED_TIMELINE_STATUSES.has(event.status)) {
+    return 'This milestone has been recorded as complete.'
+  }
+  return 'Upcoming milestone in the incident response path.'
+}
+
+function BreachTimeline({ events }: { events: TimelineEvent[] }) {
+  const now = Date.now()
+  const visibleEvents = [...events].slice(0, 7).sort((left, right) => {
+    const leftTime = timelineTimestamp(left.timestamp)
+    const rightTime = timelineTimestamp(right.timestamp)
+    if (leftTime == null) return rightTime == null ? 0 : 1
+    if (rightTime == null) return -1
+    return leftTime - rightTime
+  })
+  const nextEvent = visibleEvents.find(
+    (event) =>
+      !COMPLETED_TIMELINE_STATUSES.has(event.status) &&
+      !BREACHED_TIMELINE_STATUSES.has(event.status)
+  )
+  const nextEventIndex = nextEvent ? visibleEvents.indexOf(nextEvent) : -1
+  const followingEvent =
+    nextEventIndex >= 0
+      ? visibleEvents
+          .slice(nextEventIndex + 1)
+          .find((event) => !COMPLETED_TIMELINE_STATUSES.has(event.status))
+      : undefined
+  const nextTimestamp = timelineTimestamp(nextEvent?.timestamp)
+  const followingTimestamp = timelineTimestamp(followingEvent?.timestamp)
+  const nextIsOverdue = nextTimestamp != null && nextTimestamp < now
+
+  return (
+    <div className='space-y-4'>
+      {nextEvent ? (
+        <div
+          className={cn(
+            'rounded-2xl border p-4',
+            nextIsOverdue
+              ? 'border-destructive/25 bg-destructive/[0.04]'
+              : 'border-amber-400/30 bg-amber-50/70'
+          )}
+        >
+          <div className='flex flex-wrap items-start justify-between gap-3'>
+            <div className='min-w-0'>
+              <p
+                className={cn(
+                  'text-micro uppercase',
+                  nextIsOverdue ? 'text-destructive' : 'text-amber-700'
+                )}
+              >
+                {nextIsOverdue ? 'Action overdue' : 'Next decision deadline'}
+              </p>
+              <p className='mt-1 font-display text-lg font-semibold text-primary'>
+                {nextEvent.label}
+              </p>
+              <p className='mt-1 text-xs leading-5 text-muted-foreground'>
+                {timelineMeaning(nextEvent)}
+              </p>
+            </div>
+            <span
+              className={cn(
+                'shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold',
+                nextIsOverdue
+                  ? 'bg-destructive/10 text-destructive'
+                  : 'bg-amber-100 text-amber-800'
+              )}
+            >
+              {timelineRelative(nextEvent.timestamp, now)}
+            </span>
+          </div>
+          <div className='border-current/10 mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t pt-3 text-xs text-muted-foreground'>
+            <span>
+              Deadline:{' '}
+              <strong className='font-semibold text-foreground'>
+                {timelineDate(nextEvent.timestamp)}
+              </strong>
+            </span>
+            {followingEvent && (
+              <span>
+                Then: <strong>{followingEvent.label}</strong>
+                {nextTimestamp != null && followingTimestamp != null
+                  ? ` · ${timelineDuration(followingTimestamp - nextTimestamp)} later`
+                  : ''}
+              </span>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className='rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-4'>
+          <p className='text-micro uppercase text-emerald-700'>
+            Timeline complete
+          </p>
+          <p className='mt-1 text-sm font-medium text-foreground'>
+            No pending deadline is reported for this incident.
+          </p>
+        </div>
+      )}
+
+      <div className='space-y-0'>
+        {visibleEvents.map((event, index) => {
+          const timestamp = timelineTimestamp(event.timestamp)
+          const isComplete = COMPLETED_TIMELINE_STATUSES.has(event.status)
+          const isExplicitlyBreached = BREACHED_TIMELINE_STATUSES.has(
+            event.status
+          )
+          const isOverdue = !isComplete && timestamp != null && timestamp < now
+          const isNext = event.id === nextEvent?.id
+          const state = isComplete
+            ? 'Done'
+            : isExplicitlyBreached || isOverdue
+              ? 'Missed'
+              : isNext
+                ? 'Next'
+                : 'Later'
+
+          return (
+            <div key={event.id} className='relative flex gap-3 pb-4 last:pb-0'>
+              {index < visibleEvents.length - 1 && (
+                <span className='absolute bottom-0 left-[15px] top-8 w-px bg-border' />
+              )}
+              <span
+                className={cn(
+                  'z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border',
+                  isComplete
+                    ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700'
+                    : isExplicitlyBreached || isOverdue
+                      ? 'border-destructive/25 bg-destructive/10 text-destructive'
+                      : isNext
+                        ? 'border-amber-400/40 bg-amber-100 text-amber-800 ring-4 ring-amber-100/60'
+                        : 'border-border bg-muted text-muted-foreground'
+                )}
+              >
+                {isComplete ? (
+                  <Icons.check className='h-4 w-4' strokeWidth={2} />
+                ) : isExplicitlyBreached || isOverdue ? (
+                  <Icons.alertTriangle className='h-4 w-4' strokeWidth={1.75} />
+                ) : isNext ? (
+                  <Icons.clock className='h-4 w-4' strokeWidth={1.75} />
+                ) : (
+                  <span className='text-[10px] font-semibold'>{index + 1}</span>
+                )}
+              </span>
+              <div className='min-w-0 flex-1 rounded-xl border border-transparent px-2 pb-1'>
+                <div className='flex flex-wrap items-start justify-between gap-x-4 gap-y-1'>
+                  <div className='min-w-0 flex-1'>
+                    <div className='flex flex-wrap items-center gap-2'>
+                      <p className='text-sm font-semibold text-foreground'>
+                        {event.label}
+                      </p>
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide',
+                          isComplete
+                            ? 'bg-emerald-500/10 text-emerald-700'
+                            : isExplicitlyBreached || isOverdue
+                              ? 'bg-destructive/10 text-destructive'
+                              : isNext
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-muted text-muted-foreground'
+                        )}
+                      >
+                        {state}
+                      </span>
+                    </div>
+                    <p className='mt-1 text-[11px] leading-5 text-muted-foreground'>
+                      {timelineMeaning(event)}
+                    </p>
+                  </div>
+                  <div className='shrink-0 text-right'>
+                    <p
+                      className={cn(
+                        'text-xs font-semibold',
+                        isNext
+                          ? 'text-amber-800'
+                          : isExplicitlyBreached || isOverdue
+                            ? 'text-destructive'
+                            : 'text-foreground'
+                      )}
+                    >
+                      {timelineRelative(event.timestamp, now)}
+                    </p>
+                    <p className='mt-0.5 text-[10px] text-muted-foreground'>
+                      {timelineDate(event.timestamp)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function MetricCard({
   label,
   value,
@@ -1854,51 +2123,16 @@ export default function HomePage() {
       </div>
 
       <div className='grid items-stretch gap-6 xl:grid-cols-2'>
-        <Card className='flex min-h-[430px] flex-col overflow-hidden xl:h-[520px]'>
+        <Card className='flex min-h-[520px] flex-col overflow-hidden xl:h-[620px]'>
           <CardHeader>
-            <CardTitle>Breach timeline</CardTitle>
+            <CardTitle>Incident deadline path</CardTitle>
             <CardDescription>
-              Port cut-offs, customer promises, and escalation deadlines.
+              What happened, what needs action next, and when impact begins.
             </CardDescription>
           </CardHeader>
           <CardContent className='min-h-0 flex-1 overflow-y-auto'>
             {selected?.timeline.length ? (
-              <div className='space-y-1'>
-                {selected.timeline.slice(0, 7).map((event, index) => (
-                  <div key={event.id} className='relative flex gap-4 pb-5'>
-                    {index < Math.min(selected.timeline.length, 7) - 1 && (
-                      <span className='absolute bottom-0 left-[15px] top-8 w-px bg-border' />
-                    )}
-                    <span
-                      className={cn(
-                        'z-10 mt-1 h-8 w-8 shrink-0 rounded-full border-8',
-                        event.status === 'missed' || event.status === 'breached'
-                          ? 'border-destructive/20 bg-destructive'
-                          : event.status === 'completed'
-                            ? 'border-emerald-500/20 bg-emerald-500'
-                            : 'border-brand-cornflower/20 bg-brand-cornflower'
-                      )}
-                    />
-                    <div className='min-w-0 flex-1'>
-                      <div className='flex flex-wrap items-center justify-between gap-2'>
-                        <p className='text-sm font-medium text-foreground'>
-                          {event.label}
-                        </p>
-                        <p className='text-xs text-muted-foreground'>
-                          {event.timestamp
-                            ? new Date(event.timestamp).toLocaleString()
-                            : 'Time not reported'}
-                        </p>
-                      </div>
-                      {event.detail && (
-                        <p className='mt-1 text-xs leading-5 text-muted-foreground'>
-                          {event.detail}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <BreachTimeline events={selected.timeline} />
             ) : (
               <EmptyPanel>
                 No live cut-off or breach milestones were reported for this
@@ -1908,7 +2142,7 @@ export default function HomePage() {
           </CardContent>
         </Card>
 
-        <Card className='flex min-h-[430px] flex-col overflow-hidden xl:h-[520px]'>
+        <Card className='flex min-h-[520px] flex-col overflow-hidden xl:h-[620px]'>
           <CardHeader>
             <CardTitle>Customer & inventory protection</CardTitle>
             <CardDescription>

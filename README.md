@@ -268,11 +268,19 @@ docker compose restart backend
 
 ### Supervity Workbench audit and LLM insights
 
-AI Manager chat uses `POST /api/agent/trigger/stream` to proxy Supervity SSE
-events into the active conversation. Workflow, activity, thinking, result, and
-error events update one live assistant message; only the final response is
-stored in `chat_messages`. Configure `AUTO_STREAM_TIMEOUT_SECONDS` if a workflow
-can run longer than the default 900 seconds.
+The full-page AI Manager sends each saved user message to
+`POST /api/chat/threads/{thread_id}/respond/stream`. DeepSeek decides whether to
+answer directly, query incidents, inventory, insights, suppliers, Workbench, or
+KPIs through bounded read-only tools, or start/check a Supervity workflow. Tool
+progress updates the existing live assistant message through SSE, and only the
+final natural-language response is stored in `chat_messages`.
+
+Configure `DEEPSEEK_API_KEY` to enable this flow. `DEEPSEEK_API_URL` defaults to
+`https://api.deepseek.com`, `DEEPSEEK_MODEL` defaults to `deepseek-v4-flash`,
+and `DEEPSEEK_API_TIMEOUT_SECONDS` defaults to 60 seconds. The separate floating
+Ask AI widget continues to use the Supervity agent routes; configure
+`AUTO_STREAM_TIMEOUT_SECONDS` when those workflow streams need longer than the
+default 900 seconds.
 
 The Workbench merges local `escalation_queue` rows with pending Supervity
 `/api/v1/user-forms` reviews. Remote items use the native Supervity form in a
@@ -394,6 +402,10 @@ AutoPilot-Template/
 | `APP_ENV` | `development` | Backend mode |
 | `DATABASE_URL` | auto-generated | PostgreSQL connection |
 | `FRONTEND_URL` | `http://localhost:3001` | CORS origin |
+| `DEEPSEEK_API_KEY` | required for AI Manager | DeepSeek server-side API key |
+| `DEEPSEEK_API_URL` | `https://api.deepseek.com` | DeepSeek API base URL |
+| `DEEPSEEK_MODEL` | `deepseek-v4-flash` | Tool-capable chat model |
+| `DEEPSEEK_API_TIMEOUT_SECONDS` | `60` | Timeout for each model call |
 
 ---
 

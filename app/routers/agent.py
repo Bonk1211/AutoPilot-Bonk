@@ -19,6 +19,13 @@ from ..schemas.agent import (
     AgentTriggerRequest,
     AgentTriggerResponse,
 )
+from ..services.supervity import (
+    _execution_fields,
+    auto_headers as _auto_headers,
+    auto_json as _auto_json,
+    auto_settings as _auto_settings,
+    trigger_workflow_run,
+)
 from ._utils import model_to_dict
 
 router = APIRouter(prefix="/agent", tags=["Agent"])
@@ -37,87 +44,6 @@ SUMMARY_KEYS = (
 )
 
 
-def _auto_settings() -> tuple[str, str, str | None, str | None]:
-    api_key = os.getenv("AUTO_API_KEY")
-    workflow_id = os.getenv("AUTO_WORKFLOW_ID")
-    active_org = os.getenv("AUTO_ACTIVE_ORG") or os.getenv("AUTO_ORG_KEY")
-    base_url = os.getenv("AUTO_API_URL", "https://auto.supervity.ai").rstrip("/")
-    if not api_key:
-        raise HTTPException(status_code=503, detail="AUTO_API_KEY is not configured")
-    return base_url, api_key, workflow_id, active_org
-
-
-def _auto_headers(api_key: str, active_org: str | None) -> dict[str, str]:
-    headers = {"Authorization": f"Bearer {api_key}", "x-source": "external"}
-    if active_org:
-        headers["x-active-org"] = active_org
-    timezone_name = os.getenv("AUTO_USER_TIMEZONE")
-    if timezone_name:
-        headers["x-user-timezone"] = timezone_name
-    return headers
-
-
-def _form_value(value: Any) -> str:
-    """Render a Python value the way the Auto multipart API expects it."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
-
-
-async def _declared_inputs(
-    client: httpx.AsyncClient, base_url: str, headers: dict[str, str], workflow_id: str
-) -> list[dict[str, Any]]:
-    """Read the workflow's own input definitions so defaults never go stale."""
-    response = await client.get(
-        f"{base_url}/api/v1/workflows/{workflow_id}", headers=headers
-    )
-    payload = await _auto_json(response)
-    definition = payload.get("workflow") if isinstance(payload, dict) else None
-    inputs = definition.get("inputs") if isinstance(definition, dict) else None
-    return [entry for entry in inputs if isinstance(entry, dict)] if inputs else []
-
-
-async def _execution_fields(
-    client: httpx.AsyncClient,
-    base_url: str,
-    headers: dict[str, str],
-    workflow_id: str,
-    overrides: dict[str, Any],
-) -> list[tuple[str, tuple[None, str]]]:
-    """Build one execution request from published inputs and caller overrides."""
-    declared = await _declared_inputs(client, base_url, headers, workflow_id)
-    fields: list[tuple[str, tuple[None, str]]] = [("workflowId", (None, workflow_id))]
-    for spec in declared:
-        name = spec.get("name")
-        if not name:
-            continue
-        if name in overrides:
-            value = overrides[name]
-        elif spec.get("value") is not None:
-            value = spec.get("value")
-        else:
-            value = spec.get("default")
-        if value is not None:
-            fields.append((f"inputs[{name}]", (None, _form_value(value))))
-    return fields
-
-
-async def _auto_json(response: httpx.Response) -> Any:
-    try:
-        response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Auto Workflow API returned HTTP {exc.response.status_code}",
-        ) from exc
-    try:
-        return response.json()
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=502, detail="Auto Workflow API returned invalid JSON"
-        ) from exc
-
-
 @router.post("/trigger", response_model=AgentTriggerResponse)
 async def trigger_agent(trigger: AgentTriggerRequest):
     """Trigger the configured Auto orchestration through its Workflow Runs API.
@@ -126,58 +52,16 @@ async def trigger_agent(trigger: AgentTriggerRequest):
     and takes no free-text field, so `message`/`prompt` are recorded by the caller
     but not forwarded; the workflow reads its own sources when it runs.
     """
-    base_url, api_key, configured_workflow_id, active_org = _auto_settings()
+    _, _, configured_workflow_id, _ = _auto_settings()
     workflow_id = trigger.workflow_id or configured_workflow_id
     if not workflow_id:
         raise HTTPException(
             status_code=503, detail="AUTO_WORKFLOW_ID is not configured"
         )
 
-    timeout = float(os.getenv("AUTO_API_TIMEOUT_SECONDS", "120"))
-    headers = _auto_headers(api_key, active_org)
-    overrides = dict(trigger.inputs)
-    run: dict[str, Any] = {}
+    run = await trigger_workflow_run(workflow_id, dict(trigger.inputs))
 
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            fields = await _execution_fields(
-                client, base_url, headers, workflow_id, overrides
-            )
-
-            async with client.stream(
-                "POST",
-                f"{base_url}/api/v1/workflow-runs/execute/stream",
-                headers=headers,
-                files=fields,
-            ) as response:
-                if response.status_code >= 400:
-                    await response.aread()
-                    raise HTTPException(
-                        status_code=502,
-                        detail=(
-                            f"Auto Workflow API returned HTTP {response.status_code}"
-                        ),
-                    )
-                # The run continues server-side, so stop reading as soon as it is
-                # registered instead of holding the request open for the whole run.
-                event = ""
-                async for line in response.aiter_lines():
-                    if line.startswith("event:"):
-                        event = line.split(":", 1)[1].strip()
-                    elif line.startswith("data:") and event == "workflow-run":
-                        try:
-                            payload = json.loads(line.split(":", 1)[1].strip())
-                        except ValueError:
-                            continue
-                        content = payload.get("content")
-                        run = content if isinstance(content, dict) else payload
-                        break
-    except httpx.RequestError as exc:
-        raise HTTPException(
-            status_code=502, detail="Unable to reach Auto Workflow API"
-        ) from exc
-
-    run_id = run.get("workflowRunId") or run.get("id")
+    run_id = run.get("run_id") or run.get("workflowRunId") or run.get("id")
     status = run.get("status") or "accepted"
     return {
         **run,

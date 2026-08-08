@@ -122,6 +122,19 @@ function streamActivityLabel(payload: unknown) {
   return `${name} · ${streamStatus(payload).replaceAll('_', ' ')}`
 }
 
+function mergeLiveStep(current: string[] | undefined, next: string) {
+  const steps = [...(current ?? [])]
+  const currentStep = steps[steps.length - 1]
+  const stepName = (value: string) => value.split(' · ', 1)[0]
+
+  if (currentStep && stepName(currentStep) === stepName(next)) {
+    steps[steps.length - 1] = next
+  } else if (currentStep !== next) {
+    steps.push(next)
+  }
+  return steps.slice(-6)
+}
+
 function finalStreamText(payload: unknown, runId?: string) {
   const row = asRecord(payload)
   const workflowRun = asRecord(row.workflowRun ?? row.workflow_run)
@@ -370,12 +383,7 @@ export function AIManagerProvider({ children }: { children: ReactNode }) {
             current.map((item) => {
               if (item.id !== managerMessageId) return item
               const steps = step
-                ? [...(item.liveSteps ?? []), step]
-                    .filter(
-                      (value, index, values) =>
-                        index === 0 || value !== values[index - 1]
-                    )
-                    .slice(-6)
+                ? mergeLiveStep(item.liveSteps, step)
                 : item.liveSteps
               return {
                 ...item,
@@ -390,11 +398,9 @@ export function AIManagerProvider({ children }: { children: ReactNode }) {
           )
         }
 
-        const response = await apiClient.stream('/api/agent/trigger/stream', {
-          message,
-          prompt: message,
-          source: 'ai-manager',
-        })
+        const response = await apiClient.stream(
+          `/api/chat/threads/${threadId}/respond/stream`
+        )
         await consumeEventStream(response, (eventName, payload) => {
           const eventRunId = streamRunId(payload)
           if (eventName === 'ping') return

@@ -1,6 +1,7 @@
 """Per-use-case conversation history for the AI Manager."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,8 @@ from ..schemas.chat import (
     ChatThreadUpdate,
 )
 from ..security import get_current_user
+from ..services.deepseek import run_chat_turn
+from .agent import _sse_event
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
@@ -141,3 +144,31 @@ def append_message(
     db.commit()
     db.refresh(message)
     return message
+
+
+@router.post("/threads/{thread_id}/respond/stream")
+async def respond_stream(
+    thread_id: int,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+):
+    """Run a grounded DeepSeek turn for one conversation and stream progress."""
+    thread = _owned_thread(db, thread_id, _owner(user))
+
+    async def events():
+        yield _sse_event("connected", {"status": "connecting"})
+        try:
+            async for event, payload in run_chat_turn(db, thread, user):
+                yield _sse_event(event, payload)
+        except HTTPException as exc:
+            yield _sse_event("error", {"error": str(exc.detail)})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
