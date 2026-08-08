@@ -4,12 +4,13 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, inspect
+from sqlalchemy import case, func, inspect, or_
 from sqlalchemy.orm import Session
 
 from ..core.database import get_db
 from ..models.insights import AIInsight
 from ..schemas.insights import InsightListResponse
+from ..services.insight_templates import PROCUREMENT_REVIEW_INSIGHT_ID
 
 router = APIRouter(prefix="/insights", tags=["Insights"])
 
@@ -67,11 +68,26 @@ def get_insights(
     query = db.query(AIInsight).filter(
         func.lower(AIInsight.status).in_(VISIBLE_STATUSES)
     )
+    requested_matches = []
     if incident_id:
-        query = query.filter(AIInsight.incident_id == incident_id)
+        requested_matches.append(AIInsight.incident_id == incident_id)
     if review_form_id:
-        query = query.filter(AIInsight.review_form_id == review_form_id)
-    rows = query.order_by(AIInsight.created_at.desc()).limit(limit).all()
+        requested_matches.append(AIInsight.review_form_id == review_form_id)
+
+    if requested_matches:
+        requested_match = or_(*requested_matches)
+        query = query.filter(
+            or_(
+                requested_match,
+                AIInsight.id == PROCUREMENT_REVIEW_INSIGHT_ID,
+            )
+        )
+        priority = case((requested_match, 0), else_=1)
+        query = query.order_by(priority, AIInsight.created_at.desc())
+    else:
+        query = query.order_by(AIInsight.created_at.desc())
+
+    rows = query.limit(limit).all()
     insights = [_stored_insight(row) for row in rows]
     generated_at = next(
         (item["updated_at"] or item["created_at"] for item in insights), None

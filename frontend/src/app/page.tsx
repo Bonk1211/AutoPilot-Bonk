@@ -1397,30 +1397,33 @@ function MetricCard({
   return (
     <Card
       className={cn(
-        'h-full min-h-[132px] overflow-hidden',
+        'h-full min-h-[148px] overflow-hidden',
         urgent && 'ring-1 ring-destructive/20'
       )}
     >
-      <CardContent className='flex h-full items-start justify-between gap-3 p-5'>
-        <div className='min-w-0'>
-          <p className='text-micro uppercase text-muted-foreground'>{label}</p>
+      <CardContent className='relative flex h-full flex-col p-5'>
+        <div className='min-w-0 flex-1'>
+          <p className='pr-14 text-micro uppercase text-muted-foreground'>
+            {label}
+          </p>
           <p
             className={cn(
-              'mt-2 truncate font-display text-2xl font-semibold text-primary',
+              'mt-4 whitespace-nowrap font-display text-[clamp(1.6rem,2.2vw,2rem)] font-semibold tabular-nums leading-none tracking-tight text-primary',
               urgent && 'text-destructive'
             )}
           >
             {value}
           </p>
-          <p className='mt-1 truncate text-xs text-muted-foreground'>
+          <p className='mt-2 text-xs leading-5 text-muted-foreground'>
             {detail}
           </p>
         </div>
         <div
           className={cn(
-            'rounded-xl p-2.5',
+            'absolute right-5 top-5 rounded-xl p-2.5',
             urgent ? 'bg-destructive/10' : 'bg-accent/20'
           )}
+          aria-hidden='true'
         >
           <Icon
             className={cn(
@@ -1704,7 +1707,7 @@ export default function HomePage() {
         </div>
       )}
 
-      <div className='grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-6'>
+      <div className='grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-3'>
         <MetricCard
           label='Action now'
           value={actions.length.toLocaleString()}

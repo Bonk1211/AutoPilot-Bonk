@@ -24,6 +24,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import engine
 from app.models.item import Item
+from app.services.insight_templates import seed_procurement_review_insight
 
 # Create a new session for this script
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -47,11 +48,13 @@ def seed_data():
                 description="Another test item for demonstration.",
             )
             db.add_all([item1, item2])
-            db.commit()
             log.info("Sample items added.")
         else:
             log.info("Items table is not empty, skipping seeding.")
 
+        seed_procurement_review_insight(db)
+        log.info("Seeded procurement AI insight with seven review steps.")
+        db.commit()
         log.info("✅ Data seeding complete.")
 
     except Exception as e:

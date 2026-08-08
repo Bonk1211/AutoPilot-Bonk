@@ -72,6 +72,79 @@ interface ReviewStep {
   expectedOutcome?: string
 }
 
+const PROCUREMENT_REVIEW_STEPS: ReviewStep[] = [
+  {
+    order: 1,
+    title: 'Check for repeated item numbers',
+    instruction:
+      'Review the incident, disruption notices, demand signals, and order lines. Group records by item_number and flag duplicate or recurring item exposure.',
+    reason:
+      'Repeated items can inflate exposure or show that multiple signals affect the same supply requirement.',
+    expectedOutcome:
+      'A deduplicated affected-item list with the repeat count for each item number.',
+  },
+  {
+    order: 2,
+    title: 'Validate available inventory',
+    instruction:
+      'Check Inventory Position for every affected item and location. Reconcile on-hand and committed quantities, then confirm the quantity actually available without consuming safety stock.',
+    reason:
+      'On-hand stock can overstate usable supply when units are already committed or reserved.',
+    expectedOutcome:
+      'Confirmed available quantity by item and location, with any safety-stock shortfall identified.',
+  },
+  {
+    order: 3,
+    title: 'Compare actual demand with forecast',
+    instruction:
+      'From demand_signals, compare actual_demand with forecast_qty for each affected item and calculate the demand variance.',
+    reason:
+      'A demand spike or forecast miss changes the true shortage and the urgency of recovery.',
+    expectedOutcome:
+      'Actual demand, forecast quantity, and variance are recorded for each affected item.',
+  },
+  {
+    order: 4,
+    title: 'Check customer-order sales exposure',
+    instruction:
+      'From customer_orders, identify sales orders containing each affected item. Total the ordered quantity and sales value, and note priority customers and promised dates.',
+    reason:
+      'Customer value and service commitments determine which demand should be protected first.',
+    expectedOutcome:
+      'Affected sales, quantities, priority customers, and delivery commitments are quantified.',
+  },
+  {
+    order: 5,
+    title: 'Check alternative suppliers',
+    instruction:
+      'Confirm whether another approved supplier can provide the affected item. Compare availability, capacity, lead time, minimum order quantity, and quoted cost.',
+    reason:
+      'An alternative source is only viable when it can meet the required quantity and recovery window.',
+    expectedOutcome:
+      'Viable alternative suppliers are ranked, or the absence of an alternative is documented.',
+  },
+  {
+    order: 6,
+    title: 'Review the supplier contract',
+    instruction:
+      'Open the active supplier contract and verify pricing, service obligations, expedite permissions, escalation thresholds, approval requirements, and relevant clause text.',
+    reason:
+      'A recovery action may be operationally possible but restricted by the current contract.',
+    expectedOutcome:
+      'The applicable contract and any approval or escalation constraint are confirmed.',
+  },
+  {
+    order: 7,
+    title: 'Assess penalty terms',
+    instruction:
+      'Check for linked penalty terms. Record the penalty type, amount, trigger threshold, and verbatim escalation terms, including non-numeric exposure such as a forfeited rebate.',
+    reason:
+      'A zero recorded amount does not always mean zero commercial impact, and penalties must be included in the recovery comparison.',
+    expectedOutcome:
+      'Numeric and non-numeric penalty exposure is documented before the final decision.',
+  },
+]
+
 interface WorkbenchInsight {
   id: string
   title: string
@@ -310,81 +383,18 @@ function buildCaseInsight(item: QueueItem): WorkbenchInsight {
     item.predictedChoice ??
     recommendedOption?.title ??
     (item.source === 'supervity'
-      ? 'Validate the workflow evidence, then complete the Supervity review form.'
-      : 'Validate the case evidence, choose the best recovery option, and record the decision.')
-
-  const reviewSteps: ReviewStep[] =
-    item.source === 'supervity'
-      ? [
-          {
-            order: 1,
-            title: 'Understand the requested decision',
-            instruction: `Read the case summary and confirm why ${item.incidentId} requires human review.`,
-            expectedOutcome: 'The decision request and risk are clear.',
-          },
-          {
-            order: 2,
-            title: 'Validate the workflow evidence',
-            instruction:
-              'Check the orchestrator audit trail for completed steps, warnings, and the evidence that triggered this checkpoint.',
-            reason: 'Confirm the recommendation is supported before acting.',
-          },
-          {
-            order: 3,
-            title: 'Complete the review form',
-            instruction:
-              'Enter the required decision and rationale in the embedded Supervity form.',
-            expectedOutcome:
-              'The paused workflow receives a complete human decision.',
-          },
-          {
-            order: 4,
-            title: 'Submit and verify',
-            instruction:
-              'Submit the form, refresh the queue, and confirm this review leaves the pending list.',
-            expectedOutcome: 'The orchestrator resumes successfully.',
-          },
-        ]
-      : [
-          {
-            order: 1,
-            title: 'Review the AI recommendation',
-            instruction: `Start with the recommended action: ${recommendation}`,
-            expectedOutcome: 'You understand the proposed decision path.',
-          },
-          {
-            order: 2,
-            title: 'Validate the supporting evidence',
-            instruction: `Compare candidate scores, contract terms, and the ${formatMoney(item.penaltyAmount)} penalty exposure.`,
-            reason:
-              'Make sure the recommendation fits the operational and financial risk.',
-          },
-          {
-            order: 3,
-            title: 'Select the recovery option',
-            instruction: recommendedOption
-              ? `Choose “${recommendedOption.title}” if the evidence confirms it, or select the best-supported alternative.`
-              : 'Choose the best-supported recovery path from the available case evidence.',
-            expectedOutcome: 'One defensible recovery path is selected.',
-          },
-          {
-            order: 4,
-            title: 'Record and submit the decision',
-            instruction:
-              'Approve, modify, or reject the recommendation, add rationale when needed, and resolve the exception.',
-            expectedOutcome:
-              'The decision is saved with an auditable rationale.',
-          },
-        ]
+      ? 'Complete the seven procurement evidence checks, then submit the Supervity review form.'
+      : 'Complete the seven procurement evidence checks, choose the best recovery option, and record the decision.')
 
   return {
     id: `case-${item.id}`,
-    title: 'Recommended review path',
-    description: `A practical decision guide for ${item.incidentId}, derived from the current review package.`,
+    title: 'Procurement evidence review',
+    description:
+      'Validate item recurrence, inventory, demand, customer sales, sourcing alternatives, and commercial terms before deciding.',
     severity: item.severity,
     confidence: item.confidence,
     suggestedAction: recommendation,
-    reviewSteps,
+    reviewSteps: PROCUREMENT_REVIEW_STEPS,
     evidence: {},
     source: 'case',
   }

@@ -6,6 +6,10 @@ from types import SimpleNamespace
 
 from app.routers.insights import _stored_insight
 from app.routers.workbench import _supervity_form_id, _supervity_queue_item
+from app.services.insight_templates import (
+    PROCUREMENT_REVIEW_INSIGHT,
+    PROCUREMENT_REVIEW_STEPS,
+)
 from app.services.supervity import contains_identifier, referenced_run_ids
 
 
@@ -78,3 +82,18 @@ def test_stored_insight_keeps_ordered_human_review_steps():
     assert insight["confidence"] == 0.91
     assert [step["order"] for step in insight["review_steps"]] == [1, 2]
     assert insight["created_at"] == "2026-08-08T00:00:00+00:00"
+
+
+def test_seeded_procurement_insight_has_the_seven_review_checks():
+    assert PROCUREMENT_REVIEW_INSIGHT["category"] == "procurement_review"
+    assert PROCUREMENT_REVIEW_INSIGHT["status"] == "published"
+    assert [step["order"] for step in PROCUREMENT_REVIEW_STEPS] == list(range(1, 8))
+    assert [step["title"] for step in PROCUREMENT_REVIEW_STEPS] == [
+        "Check for repeated item numbers",
+        "Validate available inventory",
+        "Compare actual demand with forecast",
+        "Check customer-order sales exposure",
+        "Check alternative suppliers",
+        "Review the supplier contract",
+        "Assess penalty terms",
+    ]
