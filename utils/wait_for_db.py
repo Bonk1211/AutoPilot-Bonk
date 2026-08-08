@@ -9,7 +9,7 @@ import logging
 import os
 import sys
 import time
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 # Set up logging
 logging.basicConfig(
@@ -30,8 +30,8 @@ def parse_database_url(url):
     parsed = urlparse(url)
 
     params = {
-        "user": parsed.username,
-        "password": parsed.password,
+        "user": unquote(parsed.username) if parsed.username else None,
+        "password": unquote(parsed.password) if parsed.password else None,
         "database": parsed.path.lstrip("/"),
     }
 

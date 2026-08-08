@@ -1,8 +1,30 @@
-# 🚀 AutoPilot Template
+# AutoPilot — AI Procurement Exception Command Center
 
-Your AI Command Center starter kit for the AutoPilot Hackathon.
+AutoPilot turns supply-chain disruption signals into decision-ready incident
+cases. Operators can monitor exposure, understand deadline and inventory impact,
+review AI recommendations, ask grounded questions in natural language, and start
+Supervity orchestration without leaving the command center.
 
-Build an intelligent, multi-agent command center that automates business processes with AI — while keeping humans in the loop for oversight and exception handling.
+The product combines a FastAPI operational backend, a Next.js command-center UI,
+DeepSeek tool calling, Supabase/PostgreSQL records, and Supervity workflows with
+human review and auditability built into the operating flow.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Disruption and inventory data] --> B[FastAPI command center]
+    B --> C[Dashboard and Workbench]
+    D[Operator question] --> E[DeepSeek AI Manager]
+    E --> F[Whitelisted read-only tools]
+    F --> B
+    E --> G[Supervity orchestration]
+    G --> H[Human review and audit trail]
+```
+
+The AI Manager never receives arbitrary SQL access. It can only use bounded,
+server-defined tools for incidents, inventory, insights, suppliers, KPIs,
+Workbench cases, and workflow operations.
 
 ---
 
@@ -10,10 +32,10 @@ Build an intelligent, multi-agent command center that automates business process
 
 Before you begin, make sure you have these installed on your machine:
 
-| Tool | macOS | Windows | Why you need it |
-|------|-------|---------|-----------------|
-| **Docker Desktop** | [Download for Mac](https://www.docker.com/products/docker-desktop/) | [Download for Windows](https://www.docker.com/products/docker-desktop/) | Runs all services (backend, frontend, database) in containers |
-| **Git** | Pre-installed or `brew install git` | [Download](https://git-scm.com/download/win) or `winget install Git.Git` | Clone the repository |
+| Tool               | macOS                                                               | Windows                                                                  | Why you need it                                               |
+| ------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| **Docker Desktop** | [Download for Mac](https://www.docker.com/products/docker-desktop/) | [Download for Windows](https://www.docker.com/products/docker-desktop/)  | Runs all services (backend, frontend, database) in containers |
+| **Git**            | Pre-installed or `brew install git`                                 | [Download](https://git-scm.com/download/win) or `winget install Git.Git` | Clone the repository                                          |
 
 > **Windows users:** Make sure WSL 2 is enabled (Docker Desktop will prompt you). If you see a WSL error, run `wsl --install` in PowerShell as Administrator and restart.
 
@@ -24,29 +46,35 @@ Before you begin, make sure you have these installed on your machine:
 ### Step 1: Clone the Repository
 
 **macOS (Terminal) / Windows (PowerShell / Git Bash):**
+
 ```bash
 git clone <your-repo-url>
-cd AutoPilot-Template
+cd AutoPilot-Bonk
 ```
 
 ### Step 2: Create Your Environment File
 
 **macOS / Linux:**
+
 ```bash
 cp .env.example .env
 ```
 
 **Windows (PowerShell):**
+
 ```powershell
 Copy-Item .env.example .env
 ```
 
 **Windows (Command Prompt):**
+
 ```cmd
 copy .env.example .env
 ```
 
-> The default `.env` works out of the box — `AUTH_BYPASS=true` means no external auth setup needed. The app starts with a "Dev User" session automatically.
+> `AUTH_BYPASS=true` starts the app with a development user. The UI can run with
+> sample fallback data, but the live AI Manager requires `DEEPSEEK_API_KEY`, and
+> orchestration requires the `AUTO_*` Supervity settings described below.
 
 ### Step 3: Start Docker Desktop
 
@@ -57,11 +85,13 @@ copy .env.example .env
 ### Step 4: Start All Services
 
 **macOS / Linux (Terminal):**
+
 ```bash
 make up
 ```
 
 **Windows (PowerShell):**
+
 ```powershell
 .\scripts\start.ps1
 ```
@@ -74,36 +104,41 @@ make up
 ### Step 5: Verify Everything is Running
 
 **macOS / Linux:**
+
 ```bash
 docker compose ps
 ```
 
 **Windows (PowerShell):**
+
 ```powershell
 docker compose ps
 ```
 
 You should see 3 services with status `running` or `Up`:
+
 ```
-NAME                              STATUS
-autopilot-template-postgres-1     running (healthy)
-autopilot-template-backend-1      running
-autopilot-template-frontend-1     running
+NAME                         STATUS
+autopilot-bonk-postgres-1    running (healthy)
+autopilot-bonk-backend-1     running
+autopilot-bonk-frontend-1    running
 ```
 
 ### Step 6: Open Your Command Center
 
-| Service | URL | What it is |
-|---------|-----|------------|
-| 🖥️ **Dashboard** | [http://localhost:3001](http://localhost:3001) | Your Command Center UI |
-| ⚙️ **API Docs** | [http://localhost:8001/api/docs](http://localhost:8001/api/docs) | Backend Swagger documentation |
-| 🗄️ **Database** | `localhost:5432` | PostgreSQL (user: `user`, password: `password`) |
+| Service          | URL                                                              | What it is                                      |
+| ---------------- | ---------------------------------------------------------------- | ----------------------------------------------- |
+| 🖥️ **Dashboard** | [http://localhost:3001](http://localhost:3001)                   | Your Command Center UI                          |
+| ⚙️ **API Docs**  | [http://localhost:8001/api/docs](http://localhost:8001/api/docs) | Backend Swagger documentation                   |
+| 🗄️ **Database**  | `localhost:5432`                                                 | PostgreSQL (user: `user`, password: `password`) |
 
 **You should see the Command Center dashboard with:**
-- Stat cards showing AI activity metrics
-- An activity chart with weekly data
-- An AI Confidence indicator
-- The AI Manager button in the top header bar
+
+- Live incident, exposure, inventory, and recovery KPIs
+- Prioritized procurement exceptions and recovery options
+- An incident deadline path showing what is done, next, overdue, and when impact begins
+- Customer and inventory protection views
+- AI Manager, AI Insights, Policies, Workbench, and audit interfaces
 
 ---
 
@@ -112,11 +147,13 @@ autopilot-template-frontend-1     running
 ### Stop All Services
 
 **macOS / Linux:**
+
 ```bash
 make down
 ```
 
 **Windows (PowerShell):**
+
 ```powershell
 docker compose down
 ```
@@ -124,11 +161,13 @@ docker compose down
 ### Restart (without rebuilding)
 
 **macOS / Linux:**
+
 ```bash
 docker compose up -d
 ```
 
 **Windows (PowerShell):**
+
 ```powershell
 docker compose up -d
 ```
@@ -136,11 +175,13 @@ docker compose up -d
 ### Full Rebuild (after code changes)
 
 **macOS / Linux:**
+
 ```bash
 make up
 ```
 
 **Windows (PowerShell):**
+
 ```powershell
 docker compose up --build -d
 ```
@@ -148,16 +189,16 @@ docker compose up --build -d
 ### Clean Reset (fresh start — removes all data)
 
 **macOS / Linux:**
+
 ```bash
-make down
-docker volume rm autopilot-template_postgres_data autopilot-template_document_storage
+docker compose down -v
 make up
 ```
 
 **Windows (PowerShell):**
+
 ```powershell
-docker compose down
-docker volume rm autopilot-template_postgres_data autopilot-template_document_storage
+docker compose down -v
 docker compose up --build -d
 ```
 
@@ -167,35 +208,35 @@ docker compose up --build -d
 
 ### macOS / Linux (using `make`)
 
-| Command | What it does |
-|---------|-------------|
-| `make up` | Build and start all services |
-| `make down` | Stop all services |
-| `make logs-be` | Stream backend logs (live) |
-| `make logs-fe` | Stream frontend logs (live) |
-| `make reset-db` | Reset database and re-seed sample data |
-| `make migrate-create MSG='add users table'` | Create a new database migration |
-| `make migrate-up` | Apply all pending migrations |
-| `make migrate-down` | Rollback the last migration |
-| `make migrate-history` | Show migration history |
-| `make lint` | Lint backend + frontend code |
-| `make test-be` | Run backend unit tests |
-| `make help` | Show all available commands |
+| Command                                     | What it does                           |
+| ------------------------------------------- | -------------------------------------- |
+| `make up`                                   | Build and start all services           |
+| `make down`                                 | Stop all services                      |
+| `make logs-be`                              | Stream backend logs (live)             |
+| `make logs-fe`                              | Stream frontend logs (live)            |
+| `make reset-db`                             | Reset database and re-seed sample data |
+| `make migrate-create MSG='add users table'` | Create a new database migration        |
+| `make migrate-up`                           | Apply all pending migrations           |
+| `make migrate-down`                         | Rollback the last migration            |
+| `make migrate-history`                      | Show migration history                 |
+| `make lint`                                 | Lint backend + frontend code           |
+| `make test-be`                              | Run backend unit tests                 |
+| `make help`                                 | Show all available commands            |
 
 ### Windows (using `docker compose` directly)
 
-| Command | What it does |
-|---------|-------------|
-| `docker compose up --build -d` | Build and start all services |
-| `docker compose down` | Stop all services |
-| `docker compose logs -f backend` | Stream backend logs (live) |
-| `docker compose logs -f frontend` | Stream frontend logs (live) |
-| `docker compose exec backend python scripts/reset_db.py` | Reset database |
-| `docker compose exec backend alembic revision --autogenerate -m "description"` | Create migration |
-| `docker compose exec backend alembic upgrade head` | Apply all pending migrations |
-| `docker compose exec backend alembic downgrade -1` | Rollback last migration |
-| `docker compose exec backend alembic history --verbose` | Show migration history |
-| `docker compose exec backend pytest` | Run backend tests |
+| Command                                                                        | What it does                 |
+| ------------------------------------------------------------------------------ | ---------------------------- |
+| `docker compose up --build -d`                                                 | Build and start all services |
+| `docker compose down`                                                          | Stop all services            |
+| `docker compose logs -f backend`                                               | Stream backend logs (live)   |
+| `docker compose logs -f frontend`                                              | Stream frontend logs (live)  |
+| `docker compose exec backend python scripts/reset_db.py`                       | Reset database               |
+| `docker compose exec backend alembic revision --autogenerate -m "description"` | Create migration             |
+| `docker compose exec backend alembic upgrade head`                             | Apply all pending migrations |
+| `docker compose exec backend alembic downgrade -1`                             | Rollback last migration      |
+| `docker compose exec backend alembic history --verbose`                        | Show migration history       |
+| `docker compose exec backend pytest`                                           | Run backend tests            |
 
 > **Tip for Windows:** You can install `make` via [Chocolatey](https://chocolatey.org/) (`choco install make`) or [Scoop](https://scoop.sh/) (`scoop install make`) to use the shorter `make` commands.
 
@@ -204,6 +245,7 @@ docker compose up --build -d
 ## 🔍 Viewing Logs & Debugging
 
 ### Watch all logs at once
+
 ```bash
 # macOS / Linux
 docker compose logs -f
@@ -212,6 +254,7 @@ docker compose logs -f
 ```
 
 ### Watch a specific service
+
 ```bash
 # Backend only
 docker compose logs -f backend
@@ -224,6 +267,7 @@ docker compose logs -f postgres
 ```
 
 ### Check if a service is healthy
+
 ```bash
 # Quick health check
 curl http://localhost:8001/api/health
@@ -233,6 +277,7 @@ docker compose ps
 ```
 
 ### Restart a single service (without touching others)
+
 ```bash
 docker compose restart frontend
 docker compose restart backend
@@ -243,30 +288,37 @@ docker compose restart backend
 ## What's Included
 
 ### Backend (FastAPI + Python)
+
 - ✅ FastAPI with auto-generated Swagger docs
-- ✅ PostgreSQL database with Alembic migrations
+- ✅ PostgreSQL/Supabase operational data access with Alembic migrations
 - ✅ Auth system with dev-mode bypass (`AUTH_BYPASS=true`)
 - ✅ Audit logging middleware (every request logged)
-- ✅ Items CRUD API (sample entity)
-- ✅ File storage API (local or cloud)
 - ✅ Role-based authorization engine
+- ✅ DeepSeek chat-completions client with a bounded tool-calling loop
+- ✅ Read-only tools for incidents, insights, inventory, suppliers, Workbench, and KPIs
+- ✅ Audited Supervity workflow trigger and workflow-run status tools
+- ✅ Owner-scoped conversation history and authenticated SSE responses
 
 ### Frontend (Next.js + React)
+
 - ✅ Premium glassmorphic UI with Framer Motion animations
-- ✅ Dashboard with stat cards and activity chart
+- ✅ Operational dashboard with prioritized incident and exposure metrics
+- ✅ Incident deadline path with countdowns and business-impact explanations
 - ✅ AI Policies page with demo data (5 sample policies)
 - ✅ AI Insights page backed by open Workbench cases and Supervity LLM runs
-- ✅ AI Manager chat interface
-- ✅ Workbench page
+- ✅ Threaded AI Manager with GitHub-flavored Markdown and live tool progress
+- ✅ Reader-friendly chat scrolling that pauses when the operator scrolls upward
+- ✅ Workbench with local and Supervity human-review cases
 - ✅ Settings page
 - ✅ Command palette (⌘K / Ctrl+K)
 
 ### Infrastructure
+
 - ✅ Docker Compose for one-command startup
 - ✅ Pre-built production frontend (instant page loads)
 - ✅ Cross-platform (macOS, Windows, Linux)
 
-### Supervity Workbench audit and LLM insights
+## AI Manager and orchestration architecture
 
 The full-page AI Manager sends each saved user message to
 `POST /api/chat/threads/{thread_id}/respond/stream`. DeepSeek decides whether to
@@ -274,6 +326,23 @@ answer directly, query incidents, inventory, insights, suppliers, Workbench, or
 KPIs through bounded read-only tools, or start/check a Supervity workflow. Tool
 progress updates the existing live assistant message through SSE, and only the
 final natural-language response is stored in `chat_messages`.
+
+Available AI Manager tools:
+
+| Tool                         | Purpose                                              |
+| ---------------------------- | ---------------------------------------------------- |
+| `query_incidents`            | Read recent incidents, optionally filtered by status |
+| `query_insights`             | Read active incident insights                        |
+| `query_inventory_position`   | Read item and location inventory positions           |
+| `query_workbench_queue`      | Read unresolved local review cases                   |
+| `query_supplier_tiers`       | Trace parent and dependent supplier relationships    |
+| `query_command_center_kpis`  | Calculate current operational KPIs                   |
+| `trigger_supervity_workflow` | Start the configured workflow and audit it           |
+| `get_workflow_run_status`    | Fetch one known workflow run and its activities      |
+
+The loop is capped at five model/tool iterations. Malformed model arguments and
+tool failures are returned to the model as structured tool errors rather than
+breaking the browser stream.
 
 Configure `DEEPSEEK_API_KEY` to enable this flow. `DEEPSEEK_API_URL` defaults to
 `https://api.deepseek.com`, `DEEPSEEK_MODEL` defaults to `deepseek-v4-flash`,
@@ -346,16 +415,21 @@ active Insights view without deleting their audit history.
 
 ---
 
-## What YOU Build
+## Implemented product workflows
 
-This is a **starter template**. You need to connect these frontend shells to real AI logic:
+| Workflow                           | Implementation                                                                                        |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Monitor disruption exposure**    | Dashboard combines incidents, inventory, customer impact, recovery cost, and severity KPIs            |
+| **Understand the response window** | Incident deadline path identifies the next action, countdown, stock breach, and customer-impact point |
+| **Ask operational questions**      | DeepSeek selects grounded read-only tools and synthesizes a Markdown response from their results      |
+| **Start orchestration**            | AI Manager can trigger the configured Supervity workflow and record an audit event                    |
+| **Review exceptions**              | Workbench merges local escalation rows with pending Supervity user forms                              |
+| **Trace decisions**                | Workflow activities, form IDs, case IDs, and audit records remain correlated                          |
+| **Read AI insights**               | Active orchestrator-generated guidance is read from `ai_insights` without generation on page load     |
 
-| Feature | Frontend Status | Your Task |
-|---------|----------------|-----------| 
-| **AI Manager** | ✅ Chat UI ready | Connect to your AI agent orchestration backend |
-| **AI Policies** | ✅ Demo data loaded | Build the policy engine that evaluates rules at runtime |
-| **AI Insights** | ✅ Supervity LLM integration | Publish and configure the dedicated insight workflow |
-| **Workbench** | ✅ Queue and orchestrator audit trail | Keep run/case IDs in workflow outputs for reliable correlation |
+The separate floating **Ask AI** widget intentionally continues to use the
+legacy `/api/agent/trigger` flow. The full-page `/ai/manager` experience is the
+DeepSeek-powered, tool-calling interface.
 
 See **[`docs/command-center-guide.md`](docs/command-center-guide.md)** for the full architecture guide.
 
@@ -364,7 +438,7 @@ See **[`docs/command-center-guide.md`](docs/command-center-guide.md)** for the f
 ## Project Structure
 
 ```
-AutoPilot-Template/
+AutoPilot-Bonk/
 ├── app/                    # Backend (FastAPI)
 │   ├── main.py             # App entry point
 │   ├── security.py         # Auth + AUTH_BYPASS logic
@@ -395,55 +469,94 @@ AutoPilot-Template/
 
 ## Key Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `AUTH_BYPASS` | `true` | Skip all auth (dev mode) |
-| `AUTH_DEBUG` | `true` | Verbose auth logging |
-| `APP_ENV` | `development` | Backend mode |
-| `DATABASE_URL` | auto-generated | PostgreSQL connection |
-| `FRONTEND_URL` | `http://localhost:3001` | CORS origin |
-| `DEEPSEEK_API_KEY` | required for AI Manager | DeepSeek server-side API key |
-| `DEEPSEEK_API_URL` | `https://api.deepseek.com` | DeepSeek API base URL |
-| `DEEPSEEK_MODEL` | `deepseek-v4-flash` | Tool-capable chat model |
-| `DEEPSEEK_API_TIMEOUT_SECONDS` | `60` | Timeout for each model call |
+| Variable                           | Default                     | Description                                      |
+| ---------------------------------- | --------------------------- | ------------------------------------------------ |
+| `AUTH_BYPASS`                      | `true`                      | Skip all auth (dev mode)                         |
+| `APP_ENV`                          | `development`               | Backend mode                                     |
+| `DATABASE_URL`                     | auto-generated              | PostgreSQL connection                            |
+| `FRONTEND_URL`                     | `http://localhost:3001`     | CORS origin                                      |
+| `DEEPSEEK_API_KEY`                 | required for AI Manager     | DeepSeek server-side API key                     |
+| `DEEPSEEK_API_URL`                 | `https://api.deepseek.com`  | DeepSeek API base URL                            |
+| `DEEPSEEK_MODEL`                   | `deepseek-v4-flash`         | Tool-capable chat model                          |
+| `DEEPSEEK_API_TIMEOUT_SECONDS`     | `60`                        | Timeout for each model call                      |
+| `AUTO_API_KEY`                     | required for orchestration  | Supervity server-side API key                    |
+| `AUTO_WORKFLOW_ID`                 | required for orchestration  | Workflow triggered by the AI Manager             |
+| `AUTO_ACTIVE_ORG`                  | none                        | Active Supervity organization                    |
+| `AUTO_API_URL`                     | `https://auto.supervity.ai` | Supervity API base URL                           |
+| `AUTO_API_TIMEOUT_SECONDS`         | `120`                       | Timeout for Supervity API calls                  |
+| `AUTO_STREAM_TIMEOUT_SECONDS`      | `900`                       | Maximum floating-widget workflow stream lifetime |
+| `AUTO_WORKBENCH_SUPERVITY_ENABLED` | `true`                      | Include pending Supervity forms in Workbench     |
+
+---
+
+## Validation
+
+Run the focused backend integration tests:
+
+```bash
+python -m pytest tests/test_deepseek_service.py tests/test_supervity_integration.py -v
+```
+
+Run the complete backend suite:
+
+```bash
+python -m pytest tests/ -v
+```
+
+Validate and build the frontend:
+
+```bash
+cd frontend
+npx tsc --noEmit
+npm run build
+```
+
+The schema compatibility tests inspect the configured `DATABASE_URL`; use a
+database containing the operational pipeline tables when running the full suite.
 
 ---
 
 ## 🛠️ Troubleshooting
 
-| Problem | Solution |
-|---------|----------|
-| **Docker not found** | Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and make sure it's running |
-| **Port 3001 already in use** | Stop whatever is on that port: `lsof -ti:3001 \| xargs kill` (Mac) or change the port in `docker-compose.yml` |
-| **Port 5432 already in use** | You have a local PostgreSQL running. Stop it or change the port in `docker-compose.yml` |
-| **`make` not found (Windows)** | Use `docker compose` commands directly (see table above) or install make via `choco install make` |
-| **WSL error (Windows)** | Run `wsl --install` in PowerShell as Admin, then restart your PC |
+| Problem                                         | Solution                                                                                                                                                                           |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Docker not found**                            | Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and make sure it's running                                                                               |
+| **Port 3001 already in use**                    | Stop whatever is on that port: `lsof -ti:3001 \| xargs kill` (Mac) or change the port in `docker-compose.yml`                                                                      |
+| **Port 5432 already in use**                    | You have a local PostgreSQL running. Stop it or change the port in `docker-compose.yml`                                                                                            |
+| **`make` not found (Windows)**                  | Use `docker compose` commands directly (see table above) or install make via `choco install make`                                                                                  |
+| **WSL error (Windows)**                         | Run `wsl --install` in PowerShell as Admin, then restart your PC                                                                                                                   |
 | **ERR_CONNECTION_RESET on localhost (Windows)** | WSL2's relay can intercept port 3001 via IPv6. Use `.\scripts\start.ps1` which handles this automatically, or manually run `wsl --shutdown` before `docker compose up --build -d`. |
-| **Containers crash-looping** | Check logs: `docker compose logs backend` — usually a missing env var or DB issue |
-| **Frontend shows blank page** | Check if backend is healthy: `curl http://localhost:8001/api/health` |
-| **Database connection refused** | Wait 10-15 seconds after startup — Postgres needs time to initialize on first run |
+| **Containers crash-looping**                    | Check logs: `docker compose logs backend` — usually a missing env var or DB issue                                                                                                  |
+| **Frontend shows blank page**                   | Check if backend is healthy: `curl http://localhost:8001/api/health`                                                                                                               |
+| **Database connection refused**                 | Wait 10-15 seconds after startup — Postgres needs time to initialize on first run                                                                                                  |
+| **AI Manager reports a missing key**            | Set `DEEPSEEK_API_KEY` in `.env`, then restart the backend                                                                                                                         |
+| **Workflow trigger is unavailable**             | Verify `AUTO_API_KEY`, `AUTO_WORKFLOW_ID`, and `AUTO_ACTIVE_ORG`                                                                                                                   |
+| **Chat does not follow new output**             | Use **Latest**; auto-follow pauses intentionally after you scroll upward                                                                                                           |
 
 ---
 
 ## Documentation
 
-| Document | Purpose |
-|----------|---------| 
+| Document                                                 | Purpose                                                             |
+| -------------------------------------------------------- | ------------------------------------------------------------------- |
 | **[Command Center Guide](docs/command-center-guide.md)** | What is a Command Center, AI Policies, Insights, Manager, Workbench |
-| **[Hackathon Brief](docs/hackathon-brief.md)** | Problem statements, judging criteria |
-| **[Design System](docs/design-system-template.md)** | UI component patterns, colors, spacing |
-| **[Audit System](docs/Audit%20System%20Guide.md)** | Audit logging architecture |
+| **[Hackathon Brief](docs/hackathon-brief.md)**           | Problem statements, judging criteria                                |
+| **[Design System](docs/design-system-template.md)**      | UI component patterns, colors, spacing                              |
+| **[Audit System](docs/Audit%20System%20Guide.md)**       | Audit logging architecture                                          |
 
 ---
 
 ## Tech Stack
 
-| Layer | Technology | Purpose |
-|-------|------------|---------|
-| **Backend** | Python 3.11 + FastAPI | API server |
-| **Frontend** | Next.js 15 + React 19 | Web dashboard |
-| **Database** | PostgreSQL 15 | Persistent storage |
-| **ORM** | SQLAlchemy 2 + Alembic | Data modeling + migrations |
-| **Auth** | NextAuth.js + JWT | Authentication (bypass-able) |
-| **UI** | Tailwind CSS + Framer Motion | Styling + animations |
-| **Containers** | Docker + Docker Compose | Development environment |
+| Layer             | Technology                   | Purpose                                        |
+| ----------------- | ---------------------------- | ---------------------------------------------- |
+| **Backend**       | Python 3.11 + FastAPI        | API server                                     |
+| **Frontend**      | Next.js 15 + React 19        | Web dashboard                                  |
+| **Database**      | PostgreSQL 15                | Persistent storage                             |
+| **ORM**           | SQLAlchemy 2 + Alembic       | Data modeling + migrations                     |
+| **Auth**          | NextAuth.js + JWT            | Authentication (bypass-able)                   |
+| **UI**            | Tailwind CSS + Framer Motion | Styling + animations                           |
+| **AI**            | DeepSeek chat completions    | Grounded tool selection and response synthesis |
+| **Orchestration** | Supervity Auto               | Long-running workflows and human-review forms  |
+| **Markdown**      | React Markdown + remark-gfm  | Safe, readable AI Manager responses            |
+| **Containers**    | Docker + Docker Compose      | Development environment                        |
