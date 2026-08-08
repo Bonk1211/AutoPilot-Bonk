@@ -37,11 +37,17 @@ from .core.storage import GCSStorage, LocalStorage, StorageBackend
 from .middleware import AuditMiddleware
 from .routers import (
     admin_router,
+    agent_router,
     audit_router,
     auth_router,
+    commandcenter_router,
+    datamanager_router,
     examples_router,
     health_router,
+    insights_router,
     items_router,
+    policies_router,
+    workbench_router,
 )
 from .security import get_current_user, verify_access
 
@@ -153,6 +159,24 @@ api_router.include_router(items_router)
 
 # Authorization pattern examples
 api_router.include_router(examples_router)
+
+# Live procurement command center
+api_router.include_router(commandcenter_router)
+
+# Human exception resolution
+api_router.include_router(workbench_router)
+
+# Runtime governance policies
+api_router.include_router(policies_router)
+
+# Derived operational insights
+api_router.include_router(insights_router)
+
+# Integration health registry
+api_router.include_router(datamanager_router)
+
+# Supervity Auto workflow proxy
+api_router.include_router(agent_router)
 
 
 # =============================================================================

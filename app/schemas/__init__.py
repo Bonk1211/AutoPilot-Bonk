@@ -29,8 +29,23 @@ from .admin import (
     UserRoleResponse,
 )
 from .audit import AuditLogListResponse, AuditLogResponse, AuditStatsResponse
+from .agent import AgentActivityResponse, AgentTriggerRequest, AgentTriggerResponse
 from .auth import PendingStatusResponse, UserRegistration, UserRegistrationResponse
+from .commandcenter import CommandCenterKpis, IncidentListResponse
+from .datamanager import IntegrationHealthResponse
+from .insights import Insight, InsightListResponse
 from .item import Item, ItemBase, ItemCreate
+from .policies import (
+    PolicyEvaluationListResponse,
+    PolicyListResponse,
+    PolicyUpdate,
+    PolicyUpdateResponse,
+)
+from .workbench import (
+    WorkbenchQueueResponse,
+    WorkbenchResolution,
+    WorkbenchResolutionResponse,
+)
 
 __all__ = [
     # Item schemas
@@ -79,4 +94,20 @@ __all__ = [
     "AuditLogResponse",
     "AuditLogListResponse",
     "AuditStatsResponse",
+    # Operational command-center schemas
+    "AgentActivityResponse",
+    "AgentTriggerRequest",
+    "AgentTriggerResponse",
+    "CommandCenterKpis",
+    "IncidentListResponse",
+    "IntegrationHealthResponse",
+    "Insight",
+    "InsightListResponse",
+    "PolicyEvaluationListResponse",
+    "PolicyListResponse",
+    "PolicyUpdate",
+    "PolicyUpdateResponse",
+    "WorkbenchQueueResponse",
+    "WorkbenchResolution",
+    "WorkbenchResolutionResponse",
 ]
