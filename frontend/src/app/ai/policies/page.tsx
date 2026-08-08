@@ -34,6 +34,14 @@ interface EvaluationRow {
   createdAt?: string
 }
 
+type PolicyValueType = 'number' | 'boolean' | 'text' | 'structured' | 'empty'
+type PolicySort =
+  | 'name-asc'
+  | 'key-asc'
+  | 'value-asc'
+  | 'updated-desc'
+  | 'active-first'
+
 const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -110,6 +118,25 @@ function normaliseEvaluation(value: unknown, index: number): EvaluationRow {
 const serialiseValue = (value: unknown) =>
   typeof value === 'string' ? value : JSON.stringify(value, null, 2)
 
+const serialiseInlineValue = (value: unknown) =>
+  typeof value === 'string' ? value : JSON.stringify(value)
+
+function policyValueType(value: unknown): PolicyValueType {
+  if (value == null) return 'empty'
+  if (Array.isArray(value) || typeof value === 'object') return 'structured'
+  if (typeof value === 'number') return 'number'
+  if (typeof value === 'boolean') return 'boolean'
+  return 'text'
+}
+
+const valueTypeLabel: Record<PolicyValueType, string> = {
+  number: 'Number',
+  boolean: 'Boolean',
+  text: 'Text',
+  structured: 'Structured JSON',
+  empty: 'Empty',
+}
+
 function parseValue(value: string, original: unknown): unknown {
   const trimmed = value.trim()
   if (typeof original === 'string') return value
@@ -130,29 +157,27 @@ function parseValue(value: string, original: unknown): unknown {
   }
 }
 
-function valueSummary(value: unknown) {
-  if (value == null) return 'Not configured'
-  if (typeof value === 'object') {
-    const entries = Object.entries(asRecord(value))
-    return entries.length
-      ? entries
-          .slice(0, 3)
-          .map(([key, item]) => `${titleCase(key)}: ${String(item)}`)
-          .join(' · ')
-      : 'Empty configuration'
-  }
-  return String(value)
-}
-
 export default function AIPoliciesPage() {
   const [activeTab, setActiveTab] = useState<'policies' | 'evaluations'>(
     'policies'
   )
   const [policies, setPolicies] = useState<PolicyRow[]>([])
   const [evaluations, setEvaluations] = useState<EvaluationRow[]>([])
+  const [query, setQuery] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused'>(
+    'all'
+  )
+  const [valueTypeFilter, setValueTypeFilter] = useState<
+    'all' | PolicyValueType
+  >('all')
+  const [sortOrder, setSortOrder] = useState<PolicySort>('name-asc')
   const [editing, setEditing] = useState<PolicyRow>()
   const [draftValue, setDraftValue] = useState('')
   const [draftActive, setDraftActive] = useState(true)
+  const [inlineDrafts, setInlineDrafts] = useState<Record<string, string>>({})
+  const [inlineSavingId, setInlineSavingId] = useState<string>()
+  const [inlineErrors, setInlineErrors] = useState<Record<string, string>>({})
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string>()
@@ -193,7 +218,7 @@ export default function AIPoliciesPage() {
 
   const openEditor = (policy: PolicyRow) => {
     setEditing(policy)
-    setDraftValue(serialiseValue(policy.value))
+    setDraftValue(inlineDrafts[policy.id] ?? serialiseValue(policy.value))
     setDraftActive(policy.active)
     setError(undefined)
     setNotice(undefined)
@@ -214,6 +239,11 @@ export default function AIPoliciesPage() {
       setNotice(
         `${editing.name} is live. Future evaluations will use the updated value.`
       )
+      setInlineDrafts((current) => {
+        const next = { ...current }
+        delete next[editing.id]
+        return next
+      })
       setEditing(undefined)
       await loadData()
     } catch (requestError) {
@@ -227,10 +257,148 @@ export default function AIPoliciesPage() {
     }
   }
 
+  const resetInlineValue = (policyId: string) => {
+    setInlineDrafts((current) => {
+      const next = { ...current }
+      delete next[policyId]
+      return next
+    })
+    setInlineErrors((current) => {
+      const next = { ...current }
+      delete next[policyId]
+      return next
+    })
+  }
+
+  const saveInlineValue = async (policy: PolicyRow) => {
+    const draft =
+      inlineDrafts[policy.id] ?? serialiseInlineValue(policy.value) ?? ''
+    if (draft === serialiseInlineValue(policy.value)) return
+
+    setInlineSavingId(policy.id)
+    setInlineErrors((current) => {
+      const next = { ...current }
+      delete next[policy.id]
+      return next
+    })
+    setNotice(undefined)
+
+    try {
+      const parsedValue = parseValue(draft, policy.value)
+      await apiClient.put('/api/policies', {
+        id: policy.id,
+        key: policy.key,
+        value: parsedValue,
+      })
+      setPolicies((current) =>
+        current.map((item) =>
+          item.id === policy.id
+            ? {
+                ...item,
+                value: parsedValue,
+                updatedAt: new Date().toISOString(),
+              }
+            : item
+        )
+      )
+      resetInlineValue(policy.id)
+      setNotice(`${policy.name} value updated successfully.`)
+    } catch (requestError) {
+      setInlineErrors((current) => ({
+        ...current,
+        [policy.id]:
+          requestError instanceof Error
+            ? requestError.message
+            : 'Unable to update this value.',
+      }))
+    } finally {
+      setInlineSavingId(undefined)
+    }
+  }
+
   const activeCount = useMemo(
     () => policies.filter((policy) => policy.active).length,
     [policies]
   )
+  const categories = useMemo(
+    () => Array.from(new Set(policies.map((policy) => policy.category))).sort(),
+    [policies]
+  )
+  const availableValueTypes = useMemo(
+    () =>
+      Array.from(
+        new Set(policies.map((policy) => policyValueType(policy.value)))
+      ).sort(),
+    [policies]
+  )
+  const visiblePolicies = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    const filtered = policies.filter((policy) => {
+      if (categoryFilter !== 'all' && policy.category !== categoryFilter)
+        return false
+      if (statusFilter === 'active' && !policy.active) return false
+      if (statusFilter === 'paused' && policy.active) return false
+      if (
+        valueTypeFilter !== 'all' &&
+        policyValueType(policy.value) !== valueTypeFilter
+      )
+        return false
+      if (!needle) return true
+
+      const searchableValue =
+        inlineDrafts[policy.id] ?? serialiseInlineValue(policy.value) ?? ''
+      return `${policy.name} ${policy.key} ${policy.description} ${policy.category} ${searchableValue}`
+        .toLowerCase()
+        .includes(needle)
+    })
+
+    return [...filtered].sort((left, right) => {
+      if (sortOrder === 'key-asc') return left.key.localeCompare(right.key)
+      if (sortOrder === 'value-asc') {
+        return (serialiseInlineValue(left.value) ?? '').localeCompare(
+          serialiseInlineValue(right.value) ?? '',
+          undefined,
+          { numeric: true }
+        )
+      }
+      if (sortOrder === 'updated-desc') {
+        const leftTime = left.updatedAt ? new Date(left.updatedAt).getTime() : 0
+        const rightTime = right.updatedAt
+          ? new Date(right.updatedAt).getTime()
+          : 0
+        return rightTime - leftTime || left.name.localeCompare(right.name)
+      }
+      if (sortOrder === 'active-first') {
+        return (
+          Number(right.active) - Number(left.active) ||
+          left.name.localeCompare(right.name)
+        )
+      }
+      return left.name.localeCompare(right.name)
+    })
+  }, [
+    policies,
+    query,
+    categoryFilter,
+    statusFilter,
+    valueTypeFilter,
+    sortOrder,
+    inlineDrafts,
+  ])
+  const hasActiveFilters =
+    query.trim().length > 0 ||
+    categoryFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    valueTypeFilter !== 'all' ||
+    sortOrder !== 'name-asc'
+
+  const clearFilters = () => {
+    setQuery('')
+    setCategoryFilter('all')
+    setStatusFilter('all')
+    setValueTypeFilter('all')
+    setSortOrder('name-asc')
+  }
   const outcomeCounts = useMemo(
     () =>
       evaluations.reduce<Record<string, number>>((counts, evaluation) => {
@@ -350,72 +518,293 @@ export default function AIPoliciesPage() {
             </Card>
           </div>
 
-          {policies.length === 0 ? (
+          {policies.length > 0 && (
+            <Card>
+              <CardHeader className='pb-4'>
+                <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
+                  <div>
+                    <CardTitle className='text-base'>Find a rule</CardTitle>
+                    <CardDescription>
+                      Filter by rule metadata or search inside the live value.
+                    </CardDescription>
+                  </div>
+                  <div className='flex items-center gap-3'>
+                    <span className='whitespace-nowrap text-xs text-muted-foreground'>
+                      {visiblePolicies.length} of {policies.length} rules
+                    </span>
+                    <Button
+                      variant='ghost'
+                      size='sm'
+                      onClick={clearFilters}
+                      disabled={!hasActiveFilters}
+                    >
+                      <Icons.close className='h-4 w-4' strokeWidth={1.5} />
+                      Clear
+                    </Button>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className='space-y-4'>
+                <div className='relative'>
+                  <Icons.search
+                    className='pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground'
+                    strokeWidth={1.5}
+                  />
+                  <input
+                    type='search'
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder='Search name, key, description, area, or live value'
+                    aria-label='Search policies'
+                    className='w-full rounded-xl border border-input bg-card py-2.5 pl-10 pr-4 text-sm outline-none focus:border-brand-cornflower focus:ring-2 focus:ring-brand-cornflower/20'
+                  />
+                </div>
+                <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-4'>
+                  <label className='space-y-1.5'>
+                    <span className='text-micro uppercase text-muted-foreground'>
+                      Status
+                    </span>
+                    <select
+                      value={statusFilter}
+                      onChange={(event) =>
+                        setStatusFilter(
+                          event.target.value as 'all' | 'active' | 'paused'
+                        )
+                      }
+                      className='h-10 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-brand-cornflower focus:ring-2 focus:ring-brand-cornflower/20'
+                    >
+                      <option value='all'>Any status</option>
+                      <option value='active'>Active only</option>
+                      <option value='paused'>Paused only</option>
+                    </select>
+                  </label>
+                  <label className='space-y-1.5'>
+                    <span className='text-micro uppercase text-muted-foreground'>
+                      Area
+                    </span>
+                    <select
+                      value={categoryFilter}
+                      onChange={(event) =>
+                        setCategoryFilter(event.target.value)
+                      }
+                      className='h-10 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-brand-cornflower focus:ring-2 focus:ring-brand-cornflower/20'
+                    >
+                      <option value='all'>All areas</option>
+                      {categories.map((category) => (
+                        <option key={category} value={category}>
+                          {titleCase(category)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className='space-y-1.5'>
+                    <span className='text-micro uppercase text-muted-foreground'>
+                      Value type
+                    </span>
+                    <select
+                      value={valueTypeFilter}
+                      onChange={(event) =>
+                        setValueTypeFilter(
+                          event.target.value as 'all' | PolicyValueType
+                        )
+                      }
+                      className='h-10 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-brand-cornflower focus:ring-2 focus:ring-brand-cornflower/20'
+                    >
+                      <option value='all'>Any value type</option>
+                      {availableValueTypes.map((valueType) => (
+                        <option key={valueType} value={valueType}>
+                          {valueTypeLabel[valueType]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className='space-y-1.5'>
+                    <span className='text-micro uppercase text-muted-foreground'>
+                      Sort by
+                    </span>
+                    <select
+                      value={sortOrder}
+                      onChange={(event) =>
+                        setSortOrder(event.target.value as PolicySort)
+                      }
+                      className='h-10 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-brand-cornflower focus:ring-2 focus:ring-brand-cornflower/20'
+                    >
+                      <option value='name-asc'>Rule name A–Z</option>
+                      <option value='key-asc'>Policy key A–Z</option>
+                      <option value='value-asc'>Live value</option>
+                      <option value='updated-desc'>Recently updated</option>
+                      <option value='active-first'>Active first</option>
+                    </select>
+                  </label>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {visiblePolicies.length === 0 ? (
             <Card>
               <CardContent className='py-16 text-center text-sm text-muted-foreground'>
-                No config-backed policies were returned by the API.
+                {policies.length === 0
+                  ? 'No config-backed policies were returned by the API.'
+                  : 'No policies match this filter.'}
               </CardContent>
             </Card>
           ) : (
-            <div className='grid gap-5 md:grid-cols-2 xl:grid-cols-3'>
-              {policies.map((policy) => (
-                <Card
-                  key={policy.id}
-                  className={cn(
-                    'relative overflow-hidden',
-                    !policy.active && 'opacity-70'
-                  )}
-                >
-                  <CardHeader>
-                    <div className='flex items-start justify-between gap-3'>
-                      <div className='rounded-xl bg-accent/20 p-2.5'>
-                        <Icons.shield
-                          className='h-5 w-5 text-brand-cornflower'
-                          strokeWidth={1.5}
-                        />
-                      </div>
-                      <span
-                        className={cn(
-                          'rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase',
-                          policy.active
-                            ? 'bg-emerald-500/10 text-emerald-700'
-                            : 'bg-muted text-muted-foreground'
-                        )}
-                      >
-                        {policy.active ? 'Active' : 'Paused'}
-                      </span>
-                    </div>
-                    <CardTitle className='pt-3'>{policy.name}</CardTitle>
-                    <CardDescription>{policy.description}</CardDescription>
-                  </CardHeader>
-                  <CardContent className='space-y-4'>
-                    <div className='rounded-xl border border-border bg-muted/30 p-3'>
-                      <p className='text-micro uppercase text-muted-foreground'>
-                        Current value
-                      </p>
-                      <p className='mt-2 break-words text-sm font-medium leading-6 text-foreground'>
-                        {valueSummary(policy.value)}
-                      </p>
-                    </div>
-                    <div className='flex items-center justify-between gap-3 text-xs text-muted-foreground'>
-                      <span>{titleCase(policy.category)}</span>
-                      <span>
-                        {policy.updatedAt
-                          ? `Updated ${new Date(policy.updatedAt).toLocaleDateString()}`
-                          : policy.key}
-                      </span>
-                    </div>
-                    <Button
-                      variant='gradient'
-                      className='w-full'
-                      onClick={() => openEditor(policy)}
+            <div className='overflow-hidden rounded-2xl border border-border bg-card shadow-soft'>
+              <div className='hidden grid-cols-[minmax(260px,1.1fr)_minmax(280px,1fr)_auto] items-center gap-5 border-b border-border bg-muted/40 px-5 py-3 text-micro uppercase text-muted-foreground lg:grid'>
+                <span>Policy</span>
+                <span>Live value</span>
+                <span className='text-right'>Details</span>
+              </div>
+              <div className='divide-y divide-border'>
+                {visiblePolicies.map((policy) => {
+                  const liveValue = serialiseInlineValue(policy.value) ?? ''
+                  const inlineValue = inlineDrafts[policy.id] ?? liveValue
+                  const isDirty = inlineValue !== liveValue
+                  const isInlineSaving = inlineSavingId === policy.id
+
+                  return (
+                    <div
+                      key={policy.id}
+                      className={cn(
+                        'grid gap-4 px-5 py-4 transition-colors hover:bg-muted/20 lg:grid-cols-[minmax(260px,1.1fr)_minmax(280px,1fr)_auto] lg:items-center lg:gap-5',
+                        !policy.active && 'bg-muted/20'
+                      )}
                     >
-                      <Icons.edit className='h-4 w-4' strokeWidth={1.5} />
-                      Edit live rule
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
+                      <div className='flex min-w-0 items-start gap-3'>
+                        <span className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/20'>
+                          <Icons.shield
+                            className='h-5 w-5 text-brand-cornflower'
+                            strokeWidth={1.5}
+                          />
+                        </span>
+                        <div className='min-w-0'>
+                          <div className='flex flex-wrap items-center gap-2'>
+                            <p className='truncate text-sm font-semibold text-foreground'>
+                              {policy.name}
+                            </p>
+                            <span
+                              className={cn(
+                                'rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase',
+                                policy.active
+                                  ? 'bg-emerald-500/10 text-emerald-700'
+                                  : 'bg-muted text-muted-foreground'
+                              )}
+                            >
+                              {policy.active ? 'Active' : 'Paused'}
+                            </span>
+                            <span className='rounded-full bg-accent/15 px-2 py-0.5 text-[9px] font-medium text-primary'>
+                              {titleCase(policy.category)}
+                            </span>
+                            <span className='rounded-full bg-muted px-2 py-0.5 text-[9px] font-medium text-muted-foreground'>
+                              {valueTypeLabel[policyValueType(policy.value)]}
+                            </span>
+                          </div>
+                          <p className='mt-1 line-clamp-1 text-xs text-muted-foreground'>
+                            {policy.description}
+                          </p>
+                          <p className='mt-1 truncate font-mono text-[10px] text-muted-foreground/80'>
+                            {policy.key}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className='min-w-0'>
+                        <label
+                          htmlFor={`inline-policy-${policy.id}`}
+                          className='mb-1.5 block text-micro uppercase text-muted-foreground lg:hidden'
+                        >
+                          Live value
+                        </label>
+                        <div className='flex items-center gap-2'>
+                          <input
+                            id={`inline-policy-${policy.id}`}
+                            value={inlineValue}
+                            onChange={(event) =>
+                              setInlineDrafts((current) => ({
+                                ...current,
+                                [policy.id]: event.target.value,
+                              }))
+                            }
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' && isDirty) {
+                                event.preventDefault()
+                                void saveInlineValue(policy)
+                              }
+                              if (event.key === 'Escape') {
+                                resetInlineValue(policy.id)
+                              }
+                            }}
+                            aria-invalid={Boolean(inlineErrors[policy.id])}
+                            className={cn(
+                              'h-10 min-w-0 flex-1 rounded-xl border bg-background px-3 font-mono text-sm outline-none transition-colors focus:border-brand-cornflower focus:ring-2 focus:ring-brand-cornflower/20',
+                              inlineErrors[policy.id]
+                                ? 'border-destructive'
+                                : isDirty
+                                  ? 'border-brand-cornflower'
+                                  : 'border-input'
+                            )}
+                          />
+                          {isDirty && (
+                            <Button
+                              variant='ghost'
+                              size='icon-sm'
+                              onClick={() => resetInlineValue(policy.id)}
+                              disabled={isInlineSaving}
+                              aria-label={`Reset ${policy.name} value`}
+                            >
+                              <Icons.close
+                                className='h-4 w-4'
+                                strokeWidth={1.5}
+                              />
+                            </Button>
+                          )}
+                          <Button
+                            variant={isDirty ? 'gradient' : 'outline'}
+                            size='sm'
+                            onClick={() => void saveInlineValue(policy)}
+                            disabled={!isDirty || isInlineSaving}
+                          >
+                            {isInlineSaving ? (
+                              <Icons.loader
+                                className='h-4 w-4 animate-spin'
+                                strokeWidth={1.5}
+                              />
+                            ) : (
+                              <Icons.check
+                                className='h-4 w-4'
+                                strokeWidth={1.5}
+                              />
+                            )}
+                            Save
+                          </Button>
+                        </div>
+                        {inlineErrors[policy.id] && (
+                          <p className='mt-1.5 text-xs text-destructive'>
+                            {inlineErrors[policy.id]}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className='flex items-center justify-between gap-3 lg:justify-end'>
+                        <span className='text-[10px] text-muted-foreground lg:hidden'>
+                          {policy.updatedAt
+                            ? `Updated ${new Date(policy.updatedAt).toLocaleDateString()}`
+                            : 'Not updated yet'}
+                        </span>
+                        <Button
+                          variant='outline'
+                          size='sm'
+                          onClick={() => openEditor(policy)}
+                        >
+                          <Icons.edit className='h-4 w-4' strokeWidth={1.5} />
+                          Full edit
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           )}
         </>

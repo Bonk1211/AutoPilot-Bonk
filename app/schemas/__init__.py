@@ -42,6 +42,9 @@ from .policies import (
     PolicyUpdateResponse,
 )
 from .workbench import (
+    WorkbenchAuditEvent,
+    WorkbenchAuditResponse,
+    WorkbenchFormResponse,
     WorkbenchQueueResponse,
     WorkbenchResolution,
     WorkbenchResolutionResponse,
@@ -107,6 +110,9 @@ __all__ = [
     "PolicyListResponse",
     "PolicyUpdate",
     "PolicyUpdateResponse",
+    "WorkbenchAuditEvent",
+    "WorkbenchAuditResponse",
+    "WorkbenchFormResponse",
     "WorkbenchQueueResponse",
     "WorkbenchResolution",
     "WorkbenchResolutionResponse",

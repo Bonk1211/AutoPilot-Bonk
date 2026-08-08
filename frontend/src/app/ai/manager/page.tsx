@@ -1,9 +1,10 @@
 'use client'
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { apiClient } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
+import { useAIManager, type AIManagerMessage } from '@/context/AIManagerContext'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -14,169 +15,242 @@ import {
 } from '@/components/ui/card'
 import { Icons } from '@/components/ui/icons'
 
-interface Message {
-  id: string
-  role: 'user' | 'manager'
-  content: string
-  timestamp: Date
+const quickPrompts = [
+  'Summarize the cases waiting for human review',
+  'Which disruption needs attention first?',
+  'Show the latest orchestration failures',
+]
+
+function threadDate(value?: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-interface ActivityEvent {
-  id: string
-  agent: string
-  phase: string
-  status: string
-  detail: string
-  timestamp?: string
-}
+function ReasoningTrace({ message }: { message: AIManagerMessage }) {
+  const state =
+    message.liveState ?? (message.streaming ? 'working' : 'complete')
+  const steps = message.liveSteps ?? []
+  const isError = state === 'error'
+  const isComplete = state === 'complete'
+  const isHandoff = state === 'handoff'
 
-const asRecord = (value: unknown): Record<string, unknown> =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
-const asString = (value: unknown, fallback = '') =>
-  typeof value === 'string' ? value : value == null ? fallback : String(value)
+  return (
+    <div
+      className={cn(
+        'mt-3 overflow-hidden rounded-xl border',
+        isError
+          ? 'border-destructive/20 bg-destructive/[0.03]'
+          : isHandoff
+            ? 'border-amber-500/25 bg-amber-500/[0.04]'
+            : isComplete
+              ? 'border-emerald-500/20 bg-emerald-500/[0.03]'
+              : 'border-brand-cornflower/20 bg-accent/10'
+      )}
+      aria-live='polite'
+    >
+      <div className='flex items-center justify-between gap-3 px-3 py-2.5'>
+        <div className='flex min-w-0 items-center gap-2.5'>
+          <span
+            className={cn(
+              'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
+              isError
+                ? 'bg-destructive/10 text-destructive'
+                : isHandoff
+                  ? 'bg-amber-500/10 text-amber-700'
+                  : isComplete
+                    ? 'bg-emerald-500/10 text-emerald-600'
+                    : 'bg-brand-cornflower/15 text-brand-cornflower'
+            )}
+          >
+            {isError ? (
+              <Icons.alertCircle className='h-4 w-4' strokeWidth={1.75} />
+            ) : isHandoff ? (
+              <Icons.user className='h-4 w-4' strokeWidth={1.75} />
+            ) : isComplete ? (
+              <Icons.checkCircle className='h-4 w-4' strokeWidth={1.75} />
+            ) : (
+              <Icons.brain
+                className='h-4 w-4 animate-pulse'
+                strokeWidth={1.75}
+              />
+            )}
+          </span>
+          <div className='min-w-0'>
+            <p className='text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'>
+              {isHandoff
+                ? 'Human handoff'
+                : isComplete
+                  ? 'Execution trace'
+                  : 'Live reasoning'}
+            </p>
+            <p className='truncate text-xs font-medium text-foreground'>
+              {message.liveLabel ?? 'Following the workflow'}
+            </p>
+          </div>
+        </div>
+        <span
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-[9px] font-semibold uppercase tracking-wide',
+            isError
+              ? 'bg-destructive/10 text-destructive'
+              : isHandoff
+                ? 'bg-amber-500/10 text-amber-700'
+                : isComplete
+                  ? 'bg-emerald-500/10 text-emerald-700'
+                  : 'bg-brand-cornflower/10 text-primary'
+          )}
+        >
+          {!isComplete && !isError && !isHandoff && (
+            <span className='h-1.5 w-1.5 animate-pulse rounded-full bg-brand-cornflower' />
+          )}
+          {isError
+            ? 'Interrupted'
+            : isHandoff
+              ? 'Review needed'
+              : isComplete
+                ? 'Complete'
+                : 'Live'}
+        </span>
+      </div>
 
-function activityList(payload: unknown): unknown[] {
-  if (Array.isArray(payload)) return payload
-  const row = asRecord(payload)
-  for (const key of ['activity', 'activities', 'events', 'items', 'data']) {
-    if (Array.isArray(row[key])) return row[key] as unknown[]
-  }
-  return []
-}
+      {message.streaming && (
+        <div className='h-0.5 overflow-hidden bg-brand-cornflower/10'>
+          <motion.div
+            className='h-full w-1/3 bg-gradient-to-r from-transparent via-brand-cornflower to-transparent'
+            animate={{ x: ['-100%', '300%'] }}
+            transition={{ duration: 1.4, ease: 'linear', repeat: Infinity }}
+          />
+        </div>
+      )}
 
-function normaliseActivity(value: unknown, index: number): ActivityEvent {
-  const row = asRecord(value)
-  return {
-    id: asString(row.id ?? row.activity_id, `event-${index}`),
-    agent: asString(
-      row.agent_name ?? row.agent ?? row.operator,
-      'Orchestrator'
-    ),
-    phase: asString(
-      row.phase ?? row.event_type ?? row.type,
-      'activity'
-    ).toLowerCase(),
-    status: asString(row.status, 'running').toLowerCase(),
-    detail: asString(
-      row.message ?? row.detail ?? row.description ?? row.output,
-      'Activity received.'
-    ),
-    timestamp: asString(row.timestamp ?? row.created_at ?? row.ts) || undefined,
-  }
-}
-
-function responseText(payload: unknown) {
-  const row = asRecord(payload)
-  return asString(
-    row.response ?? row.message ?? row.summary ?? row.report ?? row.detail,
-    row.run_id
-      ? `Orchestration run ${String(row.run_id)} accepted with status ${asString(row.status, 'queued')}.`
-      : 'The orchestration request was accepted.'
+      <div className='space-y-0.5 border-t border-border/70 px-3 py-2'>
+        {steps.map((step, index) => {
+          const isLatest = index === steps.length - 1
+          const isActive = isLatest && message.streaming
+          const stepFailed = isLatest && isError
+          const stepHandoff = isLatest && isHandoff
+          return (
+            <motion.div
+              key={`${message.id}-live-${index}-${step}`}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className={cn(
+                'flex min-w-0 items-center gap-2 rounded-lg px-1 py-1.5 text-[11px]',
+                isActive || stepFailed || stepHandoff
+                  ? 'text-foreground'
+                  : 'text-muted-foreground'
+              )}
+            >
+              {stepFailed ? (
+                <Icons.alertCircle
+                  className='h-3.5 w-3.5 shrink-0 text-destructive'
+                  strokeWidth={1.75}
+                />
+              ) : stepHandoff ? (
+                <Icons.user
+                  className='h-3.5 w-3.5 shrink-0 text-amber-700'
+                  strokeWidth={1.75}
+                />
+              ) : isActive ? (
+                <span className='relative flex h-3.5 w-3.5 shrink-0 items-center justify-center'>
+                  <span className='absolute h-3.5 w-3.5 animate-ping rounded-full bg-brand-cornflower/25' />
+                  <span className='relative h-2 w-2 rounded-full bg-brand-cornflower' />
+                </span>
+              ) : (
+                <Icons.checkCircle
+                  className='h-3.5 w-3.5 shrink-0 text-emerald-600'
+                  strokeWidth={1.75}
+                />
+              )}
+              <span className='truncate'>{step}</span>
+              {isActive && (
+                <span
+                  className='ml-auto flex shrink-0 gap-0.5'
+                  aria-hidden='true'
+                >
+                  {[0, 1, 2].map((dot) => (
+                    <motion.span
+                      key={dot}
+                      className='h-1 w-1 rounded-full bg-brand-cornflower'
+                      animate={{ opacity: [0.25, 1, 0.25] }}
+                      transition={{
+                        duration: 1,
+                        delay: dot * 0.18,
+                        repeat: Infinity,
+                      }}
+                    />
+                  ))}
+                </span>
+              )}
+            </motion.div>
+          )
+        })}
+      </div>
+    </div>
   )
-}
-
-const phaseStyle: Record<string, string> = {
-  delegate: 'bg-brand-cornflower/20 text-primary',
-  delegated: 'bg-brand-cornflower/20 text-primary',
-  operator: 'bg-brand-purple/10 text-brand-purple',
-  execute: 'bg-brand-purple/10 text-brand-purple',
-  report: 'bg-emerald-500/10 text-emerald-700',
-  completed: 'bg-emerald-500/10 text-emerald-700',
-  error: 'bg-destructive/10 text-destructive',
 }
 
 export default function AIManagerPage() {
   const [input, setInput] = useState('')
-  const [messages, setMessages] = useState<Message[]>([])
-  const [activity, setActivity] = useState<ActivityEvent[]>([])
-  const [isSending, setIsSending] = useState(false)
-  const [isActivityLoading, setIsActivityLoading] = useState(true)
-  const [error, setError] = useState<string>()
+  const [threadQuery, setThreadQuery] = useState('')
+  const {
+    threads,
+    activeThreadId,
+    messages,
+    isSending,
+    isThreadLoading,
+    error,
+    initialize,
+    openThread,
+    startNewThread,
+    renameThread,
+    deleteThread,
+    triggerMessage,
+    dismissError,
+  } = useAIManager()
   const messagesEnd = useRef<HTMLDivElement>(null)
 
-  const loadActivity = useCallback(async (quiet = false) => {
-    if (!quiet) setIsActivityLoading(true)
-    try {
-      const payload = await apiClient.get<unknown>('/api/agent/activity')
-      setActivity(activityList(payload).map(normaliseActivity))
-    } catch (requestError) {
-      if (!quiet)
-        setError(
-          requestError instanceof Error
-            ? requestError.message
-            : 'Unable to load agent activity.'
-        )
-    } finally {
-      setIsActivityLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
-    void loadActivity()
-    const timer = window.setInterval(() => void loadActivity(true), 3000)
-    return () => window.clearInterval(timer)
-  }, [loadActivity])
+    void initialize()
+  }, [initialize])
 
   useEffect(() => {
     messagesEnd.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
-  const trigger = async (event: FormEvent) => {
+  const trigger = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const message = input.trim()
     if (!message || isSending) return
     setInput('')
-    setError(undefined)
-    setMessages((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        role: 'user',
-        content: message,
-        timestamp: new Date(),
-      },
-    ])
-    setIsSending(true)
-    try {
-      const payload = await apiClient.post<unknown>('/api/agent/trigger', {
-        message,
-        prompt: message,
-        source: 'ai-manager',
-      })
-      setMessages((current) => [
-        ...current,
-        {
-          id: crypto.randomUUID(),
-          role: 'manager',
-          content: responseText(payload),
-          timestamp: new Date(),
-        },
-      ])
-      await loadActivity(true)
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : 'Unable to trigger the orchestrator.'
-      )
-    } finally {
-      setIsSending(false)
-    }
+    void triggerMessage(message)
   }
 
-  const isRunning = activity.some((item) =>
-    ['running', 'in_progress', 'delegating', 'queued'].includes(item.status)
-  )
+  const isRunning = isSending || messages.some((message) => message.streaming)
 
+  const activeThread = threads.find((thread) => thread.id === activeThreadId)
+  const filteredThreads = useMemo(() => {
+    const query = threadQuery.trim().toLowerCase()
+    return query
+      ? threads.filter((thread) => thread.title.toLowerCase().includes(query))
+      : threads
+  }, [threadQuery, threads])
+  const threadRunIds = useMemo(
+    () =>
+      new Set(
+        messages.flatMap((message) => (message.runId ? [message.runId] : []))
+      ),
+    [messages]
+  )
   return (
     <motion.div
       className='space-y-6'
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
     >
-      <div className='flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between'>
+      <div className='flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between'>
         <div>
           <p className='text-micro uppercase text-brand-cornflower'>
             Orchestration control room
@@ -185,47 +259,205 @@ export default function AIManagerPage() {
             AI Manager
           </h1>
           <p className='mt-2 max-w-3xl text-muted-foreground'>
-            Ask the operation a question, trigger Auto, and watch work move from
-            delegation through specialist operators to the final report.
+            Ask the operation a question and follow its reasoning, operator
+            handoffs, and final response directly in the conversation.
           </p>
         </div>
-        <span
-          className={cn(
-            'flex w-fit items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium',
-            isRunning
-              ? 'bg-emerald-500/10 text-emerald-700'
-              : 'bg-muted text-muted-foreground'
-          )}
-        >
+        <div className='flex flex-wrap items-center gap-2'>
+          <span className='rounded-full border border-border bg-card/70 px-3 py-1.5 text-xs text-muted-foreground'>
+            {threads.length} conversation{threads.length === 1 ? '' : 's'}
+          </span>
+          <span className='rounded-full border border-border bg-card/70 px-3 py-1.5 text-xs text-muted-foreground'>
+            {threadRunIds.size} linked run{threadRunIds.size === 1 ? '' : 's'}
+          </span>
           <span
             className={cn(
-              'h-2 w-2 rounded-full',
-              isRunning ? 'animate-pulse bg-emerald-500' : 'bg-muted-foreground'
+              'flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium',
+              isRunning
+                ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700'
+                : 'border-border bg-muted text-muted-foreground'
             )}
-          />
-          {isRunning ? 'Orchestrator active' : 'Standing by'}
-        </span>
+          >
+            <span
+              className={cn(
+                'h-2 w-2 rounded-full',
+                isRunning
+                  ? 'animate-pulse bg-emerald-500'
+                  : 'bg-muted-foreground'
+              )}
+            />
+            {isRunning ? 'Orchestrator active' : 'Standing by'}
+          </span>
+        </div>
       </div>
 
       {error && (
-        <div className='rounded-xl border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive'>
-          {error}
+        <div className='flex items-start justify-between gap-4 rounded-xl border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive'>
+          <span>{error}</span>
+          <button
+            type='button'
+            onClick={dismissError}
+            aria-label='Dismiss error'
+            className='rounded-md p-0.5 hover:bg-destructive/10'
+          >
+            <Icons.close className='h-4 w-4' strokeWidth={1.5} />
+          </button>
         </div>
       )}
 
-      <div className='grid min-h-[650px] gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(380px,0.9fr)]'>
-        <Card className='flex min-h-[650px] flex-col overflow-hidden'>
-          <CardHeader className='border-b border-border'>
-            <CardTitle>Talk to the operation</CardTitle>
-            <CardDescription>
-              Messages trigger the live Procurement Exception Commander.
-            </CardDescription>
+      <div className='grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]'>
+        <Card className='flex h-[360px] flex-col overflow-hidden xl:h-[720px]'>
+          <CardHeader className='space-y-3 border-b border-border p-4'>
+            <div className='flex items-center justify-between gap-3'>
+              <div>
+                <CardTitle className='text-base'>Conversations</CardTitle>
+                <CardDescription className='mt-1'>
+                  One thread per use case
+                </CardDescription>
+              </div>
+              <span className='rounded-full bg-muted px-2.5 py-1 text-[10px] font-semibold text-muted-foreground'>
+                {threads.length}
+              </span>
+            </div>
+            <div className='relative'>
+              <Icons.search
+                className='pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground'
+                strokeWidth={1.5}
+              />
+              <input
+                value={threadQuery}
+                onChange={(event) => setThreadQuery(event.target.value)}
+                placeholder='Find a conversation'
+                aria-label='Search conversations'
+                className='h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-xs outline-none focus:border-brand-cornflower focus:ring-2 focus:ring-brand-cornflower/20'
+              />
+            </div>
+          </CardHeader>
+          <CardContent className='flex min-h-0 flex-1 flex-col p-0'>
+            <div className='border-b border-border p-3'>
+              <Button
+                variant='gradient'
+                size='sm'
+                className='w-full justify-center gap-2'
+                onClick={startNewThread}
+                disabled={isSending}
+              >
+                <Icons.plus className='h-4 w-4' strokeWidth={1.5} />
+                New conversation
+              </Button>
+            </div>
+            <div className='min-h-0 flex-1 space-y-1 overflow-y-auto p-2'>
+              {threads.length === 0 ? (
+                <div className='px-3 py-10 text-center'>
+                  <Icons.messageSquare
+                    className='mx-auto h-6 w-6 text-muted-foreground'
+                    strokeWidth={1.5}
+                  />
+                  <p className='mt-3 text-xs text-muted-foreground'>
+                    No saved conversations yet.
+                  </p>
+                </div>
+              ) : filteredThreads.length === 0 ? (
+                <p className='px-3 py-10 text-center text-xs text-muted-foreground'>
+                  No conversations match “{threadQuery}”.
+                </p>
+              ) : (
+                filteredThreads.map((thread) => (
+                  <div
+                    key={thread.id}
+                    className={cn(
+                      'group flex items-center gap-1 rounded-xl border px-2 py-2.5 text-sm transition-colors',
+                      thread.id === activeThreadId
+                        ? 'border-brand-cornflower/30 bg-accent/25 text-primary'
+                        : 'border-transparent hover:border-border hover:bg-muted/70'
+                    )}
+                  >
+                    <button
+                      type='button'
+                      onClick={() => void openThread(thread.id)}
+                      disabled={isSending}
+                      className='flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60'
+                    >
+                      <Icons.messageSquare
+                        className='h-4 w-4 shrink-0 text-brand-cornflower'
+                        strokeWidth={1.5}
+                      />
+                      <span className='min-w-0 flex-1'>
+                        <span className='block truncate font-medium'>
+                          {thread.title}
+                        </span>
+                        {thread.updated_at && (
+                          <span className='mt-0.5 block text-[10px] text-muted-foreground'>
+                            Updated {threadDate(thread.updated_at)}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    <button
+                      type='button'
+                      aria-label={`Rename ${thread.title}`}
+                      onClick={() => void renameThread(thread)}
+                      disabled={isSending}
+                      className='rounded-md p-1 opacity-60 transition-colors hover:bg-background hover:opacity-100 focus:opacity-100 disabled:cursor-not-allowed disabled:opacity-30 lg:opacity-0 lg:group-hover:opacity-100'
+                    >
+                      <Icons.pencil
+                        className='h-3.5 w-3.5 text-muted-foreground hover:text-primary'
+                        strokeWidth={1.5}
+                      />
+                    </button>
+                    <button
+                      type='button'
+                      aria-label={`Delete ${thread.title}`}
+                      onClick={() => void deleteThread(thread)}
+                      disabled={isSending}
+                      className='rounded-md p-1 opacity-60 transition-colors hover:bg-destructive/10 hover:opacity-100 focus:opacity-100 disabled:cursor-not-allowed disabled:opacity-30 lg:opacity-0 lg:group-hover:opacity-100'
+                    >
+                      <Icons.trash
+                        className='h-3.5 w-3.5 text-muted-foreground hover:text-destructive'
+                        strokeWidth={1.5}
+                      />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className='flex h-[720px] flex-col overflow-hidden'>
+          <CardHeader className='border-b border-border px-5 py-4'>
+            <div className='flex items-start justify-between gap-4'>
+              <div className='min-w-0'>
+                <CardTitle className='truncate text-lg'>
+                  {activeThread?.title ?? 'Talk to the operation'}
+                </CardTitle>
+                <CardDescription className='mt-1'>
+                  {activeThread
+                    ? `${messages.length} message${messages.length === 1 ? '' : 's'} · ${threadRunIds.size} linked run${threadRunIds.size === 1 ? '' : 's'}`
+                    : 'A new thread is created with your first message.'}
+                </CardDescription>
+              </div>
+              <span className='flex shrink-0 items-center gap-2 rounded-full bg-accent/20 px-3 py-1.5 text-[10px] font-semibold uppercase text-primary'>
+                <Icons.bot className='h-3.5 w-3.5' strokeWidth={1.5} />
+                Commander
+              </span>
+            </div>
           </CardHeader>
           <CardContent className='flex flex-1 flex-col p-0'>
-            <div className='flex-1 space-y-4 overflow-y-auto p-6'>
-              {messages.length === 0 ? (
-                <div className='flex h-full min-h-80 flex-col items-center justify-center text-center'>
-                  <div className='mb-5 rounded-2xl bg-accent/20 p-5'>
+            <div className='min-h-0 flex-1 space-y-5 overflow-y-auto bg-muted/10 p-4 sm:p-6'>
+              {isThreadLoading ? (
+                <div className='flex h-full min-h-80 items-center justify-center'>
+                  <div className='flex items-center gap-2 text-sm text-muted-foreground'>
+                    <Icons.loader
+                      className='h-5 w-5 animate-spin text-brand-cornflower'
+                      strokeWidth={1.5}
+                    />
+                    Loading conversation…
+                  </div>
+                </div>
+              ) : messages.length === 0 ? (
+                <div className='flex h-full min-h-80 flex-col items-center justify-center px-4 text-center'>
+                  <div className='mb-5 rounded-2xl border border-brand-cornflower/15 bg-accent/20 p-5 shadow-sm'>
                     <Icons.bot
                       className='h-10 w-10 text-brand-cornflower'
                       strokeWidth={1.5}
@@ -238,163 +470,146 @@ export default function AIManagerPage() {
                     Ask about a disruption, supplier exposure, recovery choice,
                     inventory contention, or a current orchestration run.
                   </p>
+                  <div className='mt-6 grid w-full max-w-lg gap-2 sm:grid-cols-3'>
+                    {quickPrompts.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type='button'
+                        onClick={() => setInput(prompt)}
+                        className='rounded-xl border border-border bg-card px-3 py-3 text-left text-xs leading-5 text-muted-foreground transition-colors hover:border-brand-cornflower/40 hover:bg-accent/15 hover:text-foreground'
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 messages.map((message) => (
                   <div
                     key={message.id}
                     className={cn(
-                      'flex',
+                      'flex items-start gap-3',
                       message.role === 'user' ? 'justify-end' : 'justify-start'
                     )}
                   >
+                    {message.role === 'manager' && (
+                      <span className='mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-cornflower/15 text-brand-cornflower'>
+                        <Icons.bot className='h-4 w-4' strokeWidth={1.5} />
+                      </span>
+                    )}
                     <div
                       className={cn(
-                        'max-w-[85%] rounded-2xl px-4 py-3',
+                        'rounded-2xl px-4 py-3 shadow-sm',
                         message.role === 'user'
-                          ? 'bg-primary text-primary-foreground'
-                          : 'border border-border bg-card text-foreground'
+                          ? 'max-w-[86%] rounded-br-md bg-primary text-primary-foreground'
+                          : 'w-full max-w-[94%] rounded-bl-md border border-border bg-card text-foreground sm:max-w-[88%]'
                       )}
                     >
-                      <p className='whitespace-pre-wrap text-sm leading-6'>
-                        {message.content}
-                      </p>
                       <p
                         className={cn(
-                          'mt-2 text-[10px]',
+                          'mb-1.5 text-[10px] font-semibold uppercase tracking-wide',
+                          message.role === 'user'
+                            ? 'text-primary-foreground/65'
+                            : 'text-brand-cornflower'
+                        )}
+                      >
+                        {message.role === 'user' ? 'You' : 'AI Manager'}
+                        {message.streaming && (
+                          <span className='ml-2 inline-flex items-center gap-1 normal-case tracking-normal text-emerald-600'>
+                            <span className='h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500' />
+                            Live
+                          </span>
+                        )}
+                      </p>
+                      <p
+                        className='whitespace-pre-wrap text-sm leading-6'
+                        aria-live={message.streaming ? 'polite' : undefined}
+                      >
+                        {message.content}
+                        {message.streaming && (
+                          <span className='ml-1 inline-block h-4 w-1 animate-pulse rounded-full bg-brand-cornflower align-middle' />
+                        )}
+                      </p>
+                      {message.role === 'manager' &&
+                        message.liveSteps &&
+                        message.liveSteps.length > 0 && (
+                          <ReasoningTrace message={message} />
+                        )}
+                      {message.role === 'manager' &&
+                        message.liveState === 'handoff' && (
+                          <Link
+                            href='/workbench'
+                            className='mt-3 inline-flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-500/20'
+                          >
+                            Open Workbench
+                            <Icons.arrowRight
+                              className='h-3.5 w-3.5'
+                              strokeWidth={1.75}
+                            />
+                          </Link>
+                        )}
+                      <div
+                        className={cn(
+                          'mt-2 flex flex-wrap items-center justify-between gap-3 text-[10px]',
                           message.role === 'user'
                             ? 'text-primary-foreground/60'
                             : 'text-muted-foreground'
                         )}
                       >
-                        {message.timestamp.toLocaleTimeString()}
-                      </p>
-                    </div>
-                  </div>
-                ))
-              )}
-              {isSending && (
-                <div className='flex justify-start'>
-                  <div className='flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground'>
-                    <Icons.loader
-                      className='h-4 w-4 animate-spin text-brand-cornflower'
-                      strokeWidth={1.5}
-                    />
-                    Triggering orchestrator…
-                  </div>
-                </div>
-              )}
-              <div ref={messagesEnd} />
-            </div>
-            <form
-              onSubmit={trigger}
-              className='border-t border-border bg-card/70 p-4'
-            >
-              <div className='flex gap-3'>
-                <input
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  placeholder='Ask the Procurement Exception Commander…'
-                  className='h-12 flex-1 rounded-full border border-input bg-background px-5 text-sm outline-none focus:border-brand-cornflower focus:ring-2 focus:ring-brand-cornflower/20'
-                />
-                <Button
-                  variant='gradient'
-                  size='lg'
-                  type='submit'
-                  disabled={!input.trim() || isSending}
-                >
-                  <Icons.send className='h-4 w-4' strokeWidth={1.5} />
-                  <span className='hidden sm:inline'>Trigger</span>
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-
-        <Card className='min-h-[650px] overflow-hidden'>
-          <CardHeader className='border-b border-border'>
-            <div className='flex items-start justify-between gap-4'>
-              <div>
-                <CardTitle>Live activity</CardTitle>
-                <CardDescription>
-                  Delegate → operator → report stream.
-                </CardDescription>
-              </div>
-              <Button
-                variant='ghost'
-                size='icon-sm'
-                onClick={() => void loadActivity()}
-                aria-label='Refresh activity'
-              >
-                <Icons.refresh
-                  className={cn('h-4 w-4', isActivityLoading && 'animate-spin')}
-                  strokeWidth={1.5}
-                />
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className='max-h-[565px] space-y-1 overflow-y-auto py-5'>
-            {isActivityLoading && activity.length === 0 ? (
-              <div className='flex justify-center py-20'>
-                <Icons.loader
-                  className='h-6 w-6 animate-spin text-brand-cornflower'
-                  strokeWidth={1.5}
-                />
-              </div>
-            ) : activity.length === 0 ? (
-              <div className='py-20 text-center text-sm text-muted-foreground'>
-                No agent activity has been reported.
-              </div>
-            ) : (
-              activity.map((item, index) => {
-                const phaseClass =
-                  phaseStyle[item.phase] ??
-                  (item.status === 'error' || item.status === 'failed'
-                    ? phaseStyle.error
-                    : 'bg-muted text-muted-foreground')
-                return (
-                  <div key={item.id} className='relative flex gap-3 pb-5'>
-                    {index < activity.length - 1 && (
-                      <span className='absolute bottom-0 left-[17px] top-9 w-px bg-border' />
-                    )}
-                    <div className='z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent/20'>
-                      <Icons.bot
-                        className='h-4 w-4 text-brand-cornflower'
-                        strokeWidth={1.5}
-                      />
-                    </div>
-                    <div className='min-w-0 flex-1'>
-                      <div className='flex flex-wrap items-center gap-2'>
-                        <p className='text-sm font-medium text-foreground'>
-                          {item.agent}
-                        </p>
-                        <span
-                          className={cn(
-                            'rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase',
-                            phaseClass
-                          )}
-                        >
-                          {item.phase.replaceAll('_', ' ')}
-                        </span>
-                      </div>
-                      <p className='mt-1 text-xs leading-5 text-muted-foreground'>
-                        {item.detail}
-                      </p>
-                      <div className='mt-1 flex items-center justify-between text-[10px] text-muted-foreground'>
-                        <span className='capitalize'>
-                          {item.status.replaceAll('_', ' ')}
-                        </span>
-                        {item.timestamp && (
-                          <span>
-                            {new Date(item.timestamp).toLocaleTimeString()}
+                        <span>{message.timestamp.toLocaleTimeString()}</span>
+                        {message.runId && (
+                          <span className='font-mono' title={message.runId}>
+                            Run {message.runId.slice(0, 8)}
                           </span>
                         )}
                       </div>
                     </div>
                   </div>
-                )
-              })
-            )}
+                ))
+              )}
+              <div ref={messagesEnd} />
+            </div>
+            <form
+              onSubmit={trigger}
+              className='border-t border-border bg-card p-4'
+            >
+              <div className='rounded-2xl border border-input bg-background p-2 shadow-sm transition-shadow focus-within:border-brand-cornflower focus-within:ring-2 focus-within:ring-brand-cornflower/15'>
+                <textarea
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                      event.preventDefault()
+                      event.currentTarget.form?.requestSubmit()
+                    }
+                  }}
+                  placeholder='Ask the Procurement Exception Commander…'
+                  rows={2}
+                  className='max-h-32 min-h-14 w-full resize-none bg-transparent px-3 py-2 text-sm leading-6 outline-none placeholder:text-muted-foreground'
+                />
+                <div className='flex items-center justify-between gap-3 px-1'>
+                  <p className='text-[10px] text-muted-foreground'>
+                    Enter to trigger · Shift + Enter for a new line
+                  </p>
+                  <Button
+                    variant='gradient'
+                    size='sm'
+                    type='submit'
+                    disabled={!input.trim() || isSending}
+                  >
+                    {isSending ? (
+                      <Icons.loader
+                        className='h-4 w-4 animate-spin'
+                        strokeWidth={1.5}
+                      />
+                    ) : (
+                      <Icons.send className='h-4 w-4' strokeWidth={1.5} />
+                    )}
+                    Trigger
+                  </Button>
+                </div>
+              </div>
+            </form>
           </CardContent>
         </Card>
       </div>

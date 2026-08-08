@@ -9,6 +9,7 @@ from .admin import router as admin_router
 from .agent import router as agent_router
 from .audit import router as audit_router
 from .auth import router as auth_router
+from .chat import router as chat_router
 from .commandcenter import router as commandcenter_router
 from .datamanager import router as datamanager_router
 from .examples import router as examples_router
@@ -24,6 +25,7 @@ __all__ = [
     "admin_router",
     "agent_router",
     "audit_router",
+    "chat_router",
     "items_router",
     "examples_router",
     "commandcenter_router",

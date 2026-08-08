@@ -4,6 +4,7 @@ import { SessionProvider } from 'next-auth/react'
 import { ToastProvider } from '@/components/ui/toast'
 import { CommandPalette } from '@/components/CommandPalette'
 import { AIProvider } from '@/context/AIContext'
+import { AIManagerProvider } from '@/context/AIManagerContext'
 import { AIManager } from '@/components/ai/AIManager'
 
 // Mock session — all components see an authenticated admin user
@@ -29,10 +30,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
       refetchOnWindowFocus={false}
     >
       <AIProvider>
-        {children}
-        <AIManager />
-        <ToastProvider />
-        <CommandPalette />
+        <AIManagerProvider>
+          {children}
+          <AIManager />
+          <ToastProvider />
+          <CommandPalette />
+        </AIManagerProvider>
       </AIProvider>
     </SessionProvider>
   )

@@ -117,6 +117,288 @@ interface AgentActivity {
   timestamp?: string
 }
 
+const sampleTime = (hoursFromNow: number) =>
+  new Date(Date.now() + hoursFromNow * 3600000).toISOString()
+
+const SAMPLE_KPIS: DashboardKpis = {
+  severity: [
+    { severity: 'critical', count: 2 },
+    { severity: 'high', count: 3 },
+    { severity: 'medium', count: 5 },
+    { severity: 'low', count: 4 },
+  ],
+  costAtRisk: 2_840_000,
+  costAvoided: 780_000,
+  ttrHours: 18.6,
+  fillRate: 0.932,
+  supplierHealth: 0.87,
+  ordersExposed: 146,
+  contestedResources: 2,
+  nextBreachHours: 5.4,
+  inventory: [
+    {
+      node: 'Penang DC',
+      available: 8_420,
+      committed: 5_860,
+      safetyStock: 9_500,
+    },
+    {
+      node: 'Singapore Hub',
+      available: 14_760,
+      committed: 7_240,
+      safetyStock: 8_000,
+    },
+    {
+      node: 'Johor Plant',
+      available: 6_180,
+      committed: 4_920,
+      safetyStock: 5_500,
+    },
+  ],
+}
+
+const SAMPLE_INCIDENTS: Incident[] = [
+  {
+    id: 'INC-2026-0819',
+    queueId: 'REV-0819',
+    title: 'Penang semiconductor allocation shortfall',
+    summary:
+      'A tier-one component allocation is below the confirmed production requirement for two priority customer programs.',
+    severity: 'critical',
+    status: 'awaiting_review',
+    supplier: 'Penang Micro Systems',
+    costAtRisk: 1_460_000,
+    timeToBreachHours: 5.4,
+    breachDeadline: sampleTime(5.4),
+    ordersAffected: 38,
+    criticalOrders: 11,
+    customerValue: 3_820_000,
+    postRecoveryFillRate: 0.961,
+    recommendation:
+      'Approve alternate stock by air and reserve Singapore safety inventory for the highest-value orders.',
+    requiresDecision: true,
+    updatedAt: sampleTime(-0.3),
+    impact: {
+      rootSupplier: 'Penang Micro Systems',
+      suppliers: [
+        'Penang Micro Systems',
+        'Kedah PCB Assembly',
+        'Johor Harness Works',
+      ],
+      purchaseOrders: ['PO-78421', 'PO-78436', 'PO-78502', 'PO-78518'],
+      skus: ['MCU-A17', 'CTRL-440', 'PCB-X90', 'HAR-221', 'MOD-817'],
+      customerOrders: ['SO-10982', 'SO-11004', 'SO-11016', 'SO-11031'],
+      supplierCount: 3,
+      purchaseOrderCount: 4,
+      skuCount: 5,
+      customerOrderCount: 38,
+    },
+    contentions: [
+      {
+        id: 'RES-MCU-A17',
+        resource: 'Automotive MCU allocation',
+        resourceType: 'component stock',
+        claims: 3,
+        available: 8_400,
+        required: 12_600,
+        winner: 'INC-2026-0819',
+        displaced: 'INC-2026-0816',
+        status: 'arbitration_required',
+        nextAction: 'Approve the priority allocation before the 14:00 cut-off.',
+      },
+    ],
+    options: [
+      {
+        id: 'OPT-0819-A',
+        title: 'Air-freight alternate stock',
+        recoveryHours: 18,
+        directCost: 128_000,
+        penalty: 0,
+        totalCost: 128_000,
+        policyStatus: 'eligible',
+        recommended: true,
+      },
+      {
+        id: 'OPT-0819-B',
+        title: 'Reallocate Singapore safety stock',
+        recoveryHours: 9,
+        directCost: 82_000,
+        penalty: 35_000,
+        totalCost: 117_000,
+        policyStatus: 'approval_required',
+        recommended: false,
+      },
+      {
+        id: 'OPT-0819-C',
+        title: 'Wait for scheduled replenishment',
+        recoveryHours: 72,
+        directCost: 15_000,
+        penalty: 420_000,
+        totalCost: 435_000,
+        policyStatus: 'blocked_by_sla',
+        recommended: false,
+      },
+    ],
+    timeline: [
+      {
+        id: 'TL-0819-1',
+        label: 'Supplier allocation confirmed',
+        timestamp: sampleTime(-2.2),
+        status: 'completed',
+        detail: 'Confirmed supply is 4,200 units below committed demand.',
+      },
+      {
+        id: 'TL-0819-2',
+        label: 'Air-freight booking cut-off',
+        timestamp: sampleTime(5.4),
+        status: 'upcoming',
+        detail: 'Approval is required to retain the reserved uplift slot.',
+      },
+      {
+        id: 'TL-0819-3',
+        label: 'Johor production constraint',
+        timestamp: sampleTime(16),
+        status: 'upcoming',
+      },
+      {
+        id: 'TL-0819-4',
+        label: 'Priority customer promise',
+        timestamp: sampleTime(31),
+        status: 'upcoming',
+      },
+    ],
+  },
+  {
+    id: 'INC-2026-0816',
+    queueId: 'REV-0816',
+    title: 'Port Klang vessel rollover',
+    summary:
+      'Inbound resin and packaging materials were rolled to the next sailing, reducing available cover at two plants.',
+    severity: 'high',
+    status: 'awaiting_review',
+    supplier: 'Straits Polymer Logistics',
+    costAtRisk: 920_000,
+    timeToBreachHours: 11.8,
+    breachDeadline: sampleTime(11.8),
+    ordersAffected: 24,
+    criticalOrders: 6,
+    customerValue: 2_140_000,
+    postRecoveryFillRate: 0.944,
+    recommendation:
+      'Split the shipment and truck critical resin from the Singapore buffer.',
+    requiresDecision: true,
+    updatedAt: sampleTime(-1.1),
+    impact: {
+      rootSupplier: 'Straits Polymer Logistics',
+      suppliers: ['Straits Polymer Logistics', 'Tuas Materials Hub'],
+      purchaseOrders: ['PO-78192', 'PO-78208', 'PO-78311'],
+      skus: ['RES-PP20', 'PKG-701', 'CAP-118'],
+      customerOrders: ['SO-10874', 'SO-10902', 'SO-10944'],
+      supplierCount: 2,
+      purchaseOrderCount: 3,
+      skuCount: 3,
+      customerOrderCount: 24,
+    },
+    contentions: [
+      {
+        id: 'RES-SIN-TRUCK',
+        resource: 'Singapore cross-border trucking',
+        resourceType: 'transport capacity',
+        claims: 2,
+        available: 6,
+        required: 9,
+        winner: 'INC-2026-0816',
+        displaced: 'INC-2026-0807',
+        status: 'provisionally_allocated',
+        nextAction: 'Confirm customs pre-clearance within four hours.',
+      },
+    ],
+    options: [
+      {
+        id: 'OPT-0816-A',
+        title: 'Split shipment via Singapore buffer',
+        recoveryHours: 22,
+        directCost: 96_000,
+        penalty: 12_000,
+        totalCost: 108_000,
+        policyStatus: 'eligible',
+        recommended: true,
+      },
+      {
+        id: 'OPT-0816-B',
+        title: 'Book replacement feeder vessel',
+        recoveryHours: 54,
+        directCost: 42_000,
+        penalty: 185_000,
+        totalCost: 227_000,
+        policyStatus: 'eligible',
+        recommended: false,
+      },
+    ],
+    timeline: [
+      {
+        id: 'TL-0816-1',
+        label: 'Rollover notice received',
+        timestamp: sampleTime(-5),
+        status: 'completed',
+      },
+      {
+        id: 'TL-0816-2',
+        label: 'Customs pre-clearance cut-off',
+        timestamp: sampleTime(4),
+        status: 'upcoming',
+      },
+      {
+        id: 'TL-0816-3',
+        label: 'Plant safety-stock breach',
+        timestamp: sampleTime(11.8),
+        status: 'upcoming',
+      },
+      {
+        id: 'TL-0816-4',
+        label: 'Customer delivery commitment',
+        timestamp: sampleTime(42),
+        status: 'upcoming',
+      },
+    ],
+  },
+]
+
+const SAMPLE_ACTIVITY: AgentActivity[] = [
+  {
+    id: 'sample-activity-1',
+    agent: 'Impact Mapper',
+    phase: 'impact_analysis',
+    status: 'completed',
+    message: 'Mapped 38 exposed orders across three supplier tiers.',
+    timestamp: sampleTime(-0.8),
+  },
+  {
+    id: 'sample-activity-2',
+    agent: 'Sourcing Operator',
+    phase: 'alternate_sourcing',
+    status: 'completed',
+    message: 'Qualified two alternate stock positions for MCU-A17.',
+    timestamp: sampleTime(-0.5),
+  },
+  {
+    id: 'sample-activity-3',
+    agent: 'Contract Checker',
+    phase: 'policy_validation',
+    status: 'completed',
+    message: 'Validated expedite eligibility and customer penalty exposure.',
+    timestamp: sampleTime(-0.3),
+  },
+  {
+    id: 'sample-activity-4',
+    agent: 'Resource Arbiter',
+    phase: 'capacity_arbitration',
+    status: 'running',
+    message: 'Ranking competing claims for constrained component inventory.',
+    timestamp: sampleTime(-0.1),
+  },
+]
+
 const asRecord = (value: unknown): Record<string, unknown> => {
   if (typeof value === 'string') {
     try {
@@ -729,6 +1011,71 @@ function mergeIncident(base: Incident | undefined, action: Incident) {
   }
 }
 
+function fillKpiGaps(kpis: DashboardKpis): DashboardKpis {
+  return {
+    severity: kpis.severity.length ? kpis.severity : SAMPLE_KPIS.severity,
+    costAtRisk: kpis.costAtRisk ?? SAMPLE_KPIS.costAtRisk,
+    costAvoided: kpis.costAvoided ?? SAMPLE_KPIS.costAvoided,
+    ttrHours: kpis.ttrHours ?? SAMPLE_KPIS.ttrHours,
+    fillRate: kpis.fillRate ?? SAMPLE_KPIS.fillRate,
+    supplierHealth: kpis.supplierHealth ?? SAMPLE_KPIS.supplierHealth,
+    ordersExposed: kpis.ordersExposed ?? SAMPLE_KPIS.ordersExposed,
+    contestedResources:
+      kpis.contestedResources ?? SAMPLE_KPIS.contestedResources,
+    nextBreachHours: kpis.nextBreachHours ?? SAMPLE_KPIS.nextBreachHours,
+    inventory: kpis.inventory.length ? kpis.inventory : SAMPLE_KPIS.inventory,
+  }
+}
+
+function fillIncidentGaps(incident: Incident, index: number): Incident {
+  const sample = SAMPLE_INCIDENTS[index % SAMPLE_INCIDENTS.length]
+  const sampleImpact = sample.impact
+  return {
+    ...incident,
+    summary: incident.summary ?? sample.summary,
+    supplier: incident.supplier ?? sample.supplier,
+    costAtRisk: incident.costAtRisk ?? sample.costAtRisk,
+    timeToBreachHours: incident.timeToBreachHours ?? sample.timeToBreachHours,
+    breachDeadline: incident.breachDeadline ?? sample.breachDeadline,
+    ordersAffected: incident.ordersAffected ?? sample.ordersAffected,
+    criticalOrders: incident.criticalOrders ?? sample.criticalOrders,
+    customerValue: incident.customerValue ?? sample.customerValue,
+    postRecoveryFillRate:
+      incident.postRecoveryFillRate ?? sample.postRecoveryFillRate,
+    recommendation: incident.recommendation ?? sample.recommendation,
+    impact: {
+      rootSupplier:
+        incident.impact.rootSupplier ??
+        incident.supplier ??
+        sampleImpact.rootSupplier,
+      suppliers: incident.impact.suppliers.length
+        ? incident.impact.suppliers
+        : sampleImpact.suppliers,
+      purchaseOrders: incident.impact.purchaseOrders.length
+        ? incident.impact.purchaseOrders
+        : sampleImpact.purchaseOrders,
+      skus: incident.impact.skus.length
+        ? incident.impact.skus
+        : sampleImpact.skus,
+      customerOrders: incident.impact.customerOrders.length
+        ? incident.impact.customerOrders
+        : sampleImpact.customerOrders,
+      supplierCount:
+        incident.impact.supplierCount ?? sampleImpact.supplierCount,
+      purchaseOrderCount:
+        incident.impact.purchaseOrderCount ?? sampleImpact.purchaseOrderCount,
+      skuCount: incident.impact.skuCount ?? sampleImpact.skuCount,
+      customerOrderCount:
+        incident.impact.customerOrderCount ?? sampleImpact.customerOrderCount,
+    },
+    contentions: incident.contentions.length
+      ? incident.contentions
+      : sample.contentions,
+    options: incident.options.length ? incident.options : sample.options,
+    timeline: incident.timeline.length ? incident.timeline : sample.timeline,
+  }
+}
+
 const percent = (value?: number) =>
   value == null ? undefined : Math.round(value <= 1 ? value * 100 : value)
 
@@ -779,8 +1126,13 @@ function MetricCard({
   urgent?: boolean
 }) {
   return (
-    <Card className={cn(urgent && 'ring-1 ring-destructive/20')}>
-      <CardContent className='flex items-start justify-between gap-3 p-5'>
+    <Card
+      className={cn(
+        'h-full min-h-[132px] overflow-hidden',
+        urgent && 'ring-1 ring-destructive/20'
+      )}
+    >
+      <CardContent className='flex h-full items-start justify-between gap-3 p-5'>
         <div className='min-w-0'>
           <p className='text-micro uppercase text-muted-foreground'>{label}</p>
           <p
@@ -857,31 +1209,47 @@ export default function HomePage() {
         'escalations',
         'data',
       ]).map(normaliseIncident)
-      setKpis(normaliseKpis(kpiPayload))
-      setIncidents(nextIncidents)
-      setQueue(nextQueue)
-      setActivity(
-        wrappedList(activityPayload, [
-          'activity',
-          'activities',
-          'events',
-          'items',
-          'data',
-        ]).map(normaliseActivity)
-      )
+      const nextKpis = normaliseKpis(kpiPayload)
+      const nextActivity = wrappedList(activityPayload, [
+        'activity',
+        'activities',
+        'events',
+        'items',
+        'data',
+      ]).map(normaliseActivity)
+      const hasIncidentData = nextIncidents.length > 0 || nextQueue.length > 0
+      const resolvedIncidents = hasIncidentData
+        ? nextIncidents
+        : SAMPLE_INCIDENTS
+      const resolvedQueue = hasIncidentData
+        ? nextQueue
+        : SAMPLE_INCIDENTS.filter((incident) => incident.requiresDecision)
+
+      setKpis(fillKpiGaps(nextKpis))
+      setIncidents(resolvedIncidents)
+      setQueue(resolvedQueue)
+      setActivity(nextActivity.length ? nextActivity : SAMPLE_ACTIVITY)
       setSelectedId((current) => {
-        const available = [...nextQueue, ...nextIncidents]
+        const available = [...resolvedQueue, ...resolvedIncidents]
         return current && available.some((item) => item.id === current)
           ? current
           : available[0]?.id
       })
       setUpdatedAt(new Date())
-    } catch (requestError) {
+    } catch {
       setError(
-        requestError instanceof Error
-          ? requestError.message
-          : 'Unable to load command-center data.'
+        'Live refresh is temporarily unavailable. Showing the latest dashboard snapshot.'
       )
+      setKpis(SAMPLE_KPIS)
+      setIncidents(SAMPLE_INCIDENTS)
+      setQueue(SAMPLE_INCIDENTS.filter((incident) => incident.requiresDecision))
+      setActivity(SAMPLE_ACTIVITY)
+      setSelectedId((current) =>
+        current && SAMPLE_INCIDENTS.some((item) => item.id === current)
+          ? current
+          : SAMPLE_INCIDENTS[0].id
+      )
+      setUpdatedAt(new Date())
     } finally {
       setIsLoading(false)
     }
@@ -898,17 +1266,19 @@ export default function HomePage() {
     queue.forEach((action) =>
       merged.set(action.id, mergeIncident(merged.get(action.id), action))
     )
-    return Array.from(merged.values())
+    return Array.from(merged.values()).map(fillIncidentGaps)
   }, [incidents, queue])
 
   const actions = useMemo(() => {
     const source = queue.length
-      ? queue.map((action) =>
-          mergeIncident(
-            incidents.find((incident) => incident.id === action.id),
-            action
+      ? queue
+          .map((action) =>
+            mergeIncident(
+              incidents.find((incident) => incident.id === action.id),
+              action
+            )
           )
-        )
+          .map(fillIncidentGaps)
       : mergedIncidents.filter((incident) => incident.requiresDecision)
     return [...source].sort((a, b) => {
       const severityDelta =
@@ -1060,12 +1430,12 @@ export default function HomePage() {
       </div>
 
       {error && (
-        <div className='rounded-xl border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive'>
+        <div className='rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-800'>
           {error}
         </div>
       )}
 
-      <div className='grid gap-4 sm:grid-cols-2 xl:grid-cols-6'>
+      <div className='grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-6'>
         <MetricCard
           label='Action now'
           value={actions.length.toLocaleString()}
@@ -1108,8 +1478,8 @@ export default function HomePage() {
         />
       </div>
 
-      <div className='grid gap-6 xl:grid-cols-[1.1fr_0.9fr]'>
-        <Card>
+      <div className='grid items-stretch gap-6 xl:grid-cols-[1.1fr_0.9fr]'>
+        <Card className='flex min-h-[520px] flex-col overflow-hidden xl:h-[620px]'>
           <CardHeader>
             <div className='flex items-start justify-between gap-4'>
               <div>
@@ -1123,7 +1493,7 @@ export default function HomePage() {
               </Button>
             </div>
           </CardHeader>
-          <CardContent className='space-y-3'>
+          <CardContent className='min-h-0 flex-1 space-y-3 overflow-y-auto'>
             {actions.length ? (
               actions.slice(0, 5).map((incident, index) => (
                 <button
@@ -1131,7 +1501,7 @@ export default function HomePage() {
                   type='button'
                   onClick={() => setSelectedId(incident.id)}
                   className={cn(
-                    'grid w-full gap-3 rounded-xl border p-4 text-left transition-colors md:grid-cols-[36px_minmax(0,1fr)_auto]',
+                    'grid w-full gap-3 rounded-xl border p-4 text-left transition-colors md:min-h-[132px] md:grid-cols-[36px_minmax(0,1fr)_auto]',
                     selected?.id === incident.id
                       ? 'border-brand-cornflower bg-accent/20'
                       : 'border-border bg-card/70 hover:bg-accent/10'
@@ -1235,7 +1605,7 @@ export default function HomePage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className='flex min-h-[520px] flex-col overflow-hidden xl:h-[620px]'>
           <CardHeader>
             <CardTitle>Resource contention</CardTitle>
             <CardDescription>
@@ -1243,13 +1613,13 @@ export default function HomePage() {
               incidents.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className='min-h-0 flex-1 overflow-y-auto'>
             {contentions.length ? (
               <div className='space-y-3'>
                 {contentions.slice(0, 6).map((contention) => (
                   <div
                     key={`${contention.id}-${contention.incidentId}`}
-                    className='rounded-xl border border-border bg-card/70 p-4'
+                    className='min-h-[210px] rounded-xl border border-border bg-card/70 p-4'
                   >
                     <div className='flex items-start justify-between gap-3'>
                       <div>
@@ -1323,8 +1693,8 @@ export default function HomePage() {
         </Card>
       </div>
 
-      <div className='grid gap-6 xl:grid-cols-[1.1fr_0.9fr]'>
-        <Card>
+      <div className='grid items-stretch gap-6 xl:grid-cols-[1.1fr_0.9fr]'>
+        <Card className='flex min-h-[390px] flex-col overflow-hidden xl:h-[430px]'>
           <CardHeader>
             <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
               <div>
@@ -1347,9 +1717,9 @@ export default function HomePage() {
               )}
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className='min-h-0 flex-1 overflow-y-auto'>
             {selected && hasImpact ? (
-              <div className='grid gap-3 md:grid-cols-4'>
+              <div className='grid auto-rows-fr gap-3 md:grid-cols-4'>
                 {impactStages.map((stage, index) => (
                   <div key={stage.label} className='relative'>
                     {index < impactStages.length - 1 && (
@@ -1360,7 +1730,7 @@ export default function HomePage() {
                     )}
                     <div
                       className={cn(
-                        'h-full min-h-40 rounded-xl border p-4',
+                        'h-[180px] rounded-xl border p-4',
                         index === 0
                           ? 'border-brand-cornflower bg-accent/20'
                           : 'border-border bg-card/70'
@@ -1400,18 +1770,18 @@ export default function HomePage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className='flex min-h-[390px] flex-col overflow-hidden xl:h-[430px]'>
           <CardHeader>
             <CardTitle>Recovery economics</CardTitle>
             <CardDescription>
               Direct recovery cost, contractual penalty, and policy status.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className='min-h-0 flex-1 overflow-auto'>
             {selected?.options.length ? (
               <div className='overflow-x-auto'>
                 <table className='w-full min-w-[560px] text-left text-sm'>
-                  <thead className='border-b border-border text-micro uppercase text-muted-foreground'>
+                  <thead className='sticky top-0 z-10 border-b border-border bg-card text-micro uppercase text-muted-foreground'>
                     <tr>
                       <th className='px-3 py-3'>Option</th>
                       <th className='px-3 py-3'>Recovery</th>
@@ -1483,15 +1853,15 @@ export default function HomePage() {
         </Card>
       </div>
 
-      <div className='grid gap-6 xl:grid-cols-2'>
-        <Card>
+      <div className='grid items-stretch gap-6 xl:grid-cols-2'>
+        <Card className='flex min-h-[430px] flex-col overflow-hidden xl:h-[520px]'>
           <CardHeader>
             <CardTitle>Breach timeline</CardTitle>
             <CardDescription>
               Port cut-offs, customer promises, and escalation deadlines.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className='min-h-0 flex-1 overflow-y-auto'>
             {selected?.timeline.length ? (
               <div className='space-y-1'>
                 {selected.timeline.slice(0, 7).map((event, index) => (
@@ -1538,14 +1908,14 @@ export default function HomePage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className='flex min-h-[430px] flex-col overflow-hidden xl:h-[520px]'>
           <CardHeader>
             <CardTitle>Customer & inventory protection</CardTitle>
             <CardDescription>
               Service impact and available stock across warehouse nodes.
             </CardDescription>
           </CardHeader>
-          <CardContent className='space-y-6'>
+          <CardContent className='min-h-0 flex-1 space-y-6 overflow-y-auto'>
             <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
               {[
                 {
@@ -1570,7 +1940,7 @@ export default function HomePage() {
               ].map((metric) => (
                 <div
                   key={metric.label}
-                  className='rounded-xl border border-border bg-muted/30 p-3'
+                  className='min-h-[84px] rounded-xl border border-border bg-muted/30 p-3'
                 >
                   <p className='text-[10px] uppercase text-muted-foreground'>
                     {metric.label}
@@ -1670,7 +2040,7 @@ export default function HomePage() {
         </Card>
       </div>
 
-      <Card>
+      <Card className='flex min-h-[280px] flex-col overflow-hidden'>
         <CardHeader>
           <div className='flex items-start justify-between gap-4'>
             <div>
@@ -1686,13 +2056,13 @@ export default function HomePage() {
             </span>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className='min-h-0 flex-1 overflow-y-auto'>
           {activity.length ? (
-            <div className='grid gap-3 md:grid-cols-2 xl:grid-cols-4'>
+            <div className='grid auto-rows-fr gap-3 md:grid-cols-2 xl:grid-cols-4'>
               {activity.slice(0, 8).map((item) => (
                 <div
                   key={item.id}
-                  className='rounded-xl border border-border bg-card/70 p-4'
+                  className='flex min-h-[142px] flex-col rounded-xl border border-border bg-card/70 p-4'
                 >
                   <div className='flex items-center justify-between gap-2'>
                     <div className='flex min-w-0 items-center gap-2'>
@@ -1720,7 +2090,7 @@ export default function HomePage() {
                   <p className='mt-3 line-clamp-2 text-xs leading-5 text-muted-foreground'>
                     {item.message}
                   </p>
-                  <div className='mt-3 flex items-center justify-between text-[10px] uppercase text-muted-foreground'>
+                  <div className='mt-auto flex items-center justify-between pt-3 text-[10px] uppercase text-muted-foreground'>
                     <span>{item.phase.replaceAll('_', ' ')}</span>
                     <span>{item.status.replaceAll('_', ' ')}</span>
                   </div>

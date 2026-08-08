@@ -255,7 +255,7 @@ docker compose restart backend
 - ✅ Premium glassmorphic UI with Framer Motion animations
 - ✅ Dashboard with stat cards and activity chart
 - ✅ AI Policies page with demo data (5 sample policies)
-- ✅ AI Insights page with demo data (patterns, anomalies, actions)
+- ✅ AI Insights page backed by open Workbench cases and Supervity LLM runs
 - ✅ AI Manager chat interface
 - ✅ Workbench page
 - ✅ Settings page
@@ -265,6 +265,76 @@ docker compose restart backend
 - ✅ Docker Compose for one-command startup
 - ✅ Pre-built production frontend (instant page loads)
 - ✅ Cross-platform (macOS, Windows, Linux)
+
+### Supervity Workbench audit and LLM insights
+
+AI Manager chat uses `POST /api/agent/trigger/stream` to proxy Supervity SSE
+events into the active conversation. Workflow, activity, thinking, result, and
+error events update one live assistant message; only the final response is
+stored in `chat_messages`. Configure `AUTO_STREAM_TIMEOUT_SECONDS` if a workflow
+can run longer than the default 900 seconds.
+
+The Workbench merges local `escalation_queue` rows with pending Supervity
+`/api/v1/user-forms` reviews. Remote items use the native Supervity form in a
+sandboxed iframe, and their audit trail is loaded from the associated
+`workflowRunId`. Set `AUTO_WORKBENCH_SUPERVITY_ENABLED=false` only if you want a
+local-only queue.
+
+Local cases are matched to Supervity workflow-run details using either
+`workflow_run_id` in the escalation package or `incident_id` in the run
+inputs/step outputs. Keep one of those identifiers in your Auto workflow output
+so the trace is reliably replayable.
+
+AI Insights are generated asynchronously by the orchestrator and stored in the
+Supabase `ai_insights` table. The web API only reads active stored rows; opening
+or refreshing the page never invokes an LLM. Create the table with:
+
+```bash
+alembic upgrade head
+```
+
+Configure the orchestrator to upsert one row per insight. The `review_steps`
+column is an ordered JSONB array that tells the reviewer exactly what to do:
+
+```json
+{
+  "id": "queue-risk-INC-123",
+  "incident_id": "INC-123",
+  "review_form_id": "supervity-form-uuid",
+  "workflow_run_id": "supervity-run-uuid",
+  "category": "queue_risk",
+  "title": "Review supplier exposure",
+  "description": "The case requires a human sourcing decision.",
+  "severity": "high",
+  "confidence": 0.9,
+  "suggested_action": "Open the Workbench case",
+  "action_type": "workbench_review",
+  "status": "active",
+  "source": "supervity_orchestrator",
+  "review_steps": [
+    {
+      "order": 1,
+      "title": "Verify the disruption",
+      "instruction": "Compare the notice with the supplier and logistics evidence.",
+      "reason": "Avoid acting on an uncorroborated notice.",
+      "expected_outcome": "The disruption is confirmed or dismissed."
+    },
+    {
+      "order": 2,
+      "title": "Choose a recovery path",
+      "instruction": "Compare cost, lead time, and contractual exposure.",
+      "expected_outcome": "A defensible option is selected."
+    }
+  ],
+  "evidence": {
+    "case_ids": ["INC-123"],
+    "facts": ["Evidence copied from the case package"]
+  }
+}
+```
+
+Set old rows to `resolved`, `dismissed`, or `archived` to hide them from the
+active Insights view without deleting their audit history.
 
 ---
 
@@ -276,8 +346,8 @@ This is a **starter template**. You need to connect these frontend shells to rea
 |---------|----------------|-----------| 
 | **AI Manager** | ✅ Chat UI ready | Connect to your AI agent orchestration backend |
 | **AI Policies** | ✅ Demo data loaded | Build the policy engine that evaluates rules at runtime |
-| **AI Insights** | ✅ Demo data loaded | Build the analysis engine that generates insights from your data |
-| **Workbench** | ✅ UI shell ready | Build exception routing — when AI fails, send work items here |
+| **AI Insights** | ✅ Supervity LLM integration | Publish and configure the dedicated insight workflow |
+| **Workbench** | ✅ Queue and orchestrator audit trail | Keep run/case IDs in workflow outputs for reliable correlation |
 
 See **[`docs/command-center-guide.md`](docs/command-center-guide.md)** for the full architecture guide.
 

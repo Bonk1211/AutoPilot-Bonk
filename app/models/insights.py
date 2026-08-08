@@ -3,10 +3,36 @@
 Mapped to the live Supabase tables the Auto pipeline writes to.
 """
 
-from sqlalchemy import BigInteger, Column, DateTime, Integer, Text
+from sqlalchemy import BigInteger, Column, DateTime, Integer, Numeric, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 
 from ..core.database import Base
+
+
+class AIInsight(Base):
+    """Orchestrator-generated review guidance persisted in Supabase."""
+
+    __tablename__ = "ai_insights"
+
+    id = Column(Text, primary_key=True)
+    incident_id = Column(Text, index=True)
+    review_form_id = Column(Text, index=True)
+    workflow_run_id = Column(Text, index=True)
+    category = Column(Text, nullable=False)
+    title = Column(Text, nullable=False)
+    description = Column(Text, nullable=False)
+    severity = Column(Text, nullable=False, default="info")
+    confidence = Column(Numeric)
+    suggested_action = Column(Text)
+    action_type = Column(Text, default="workbench_review")
+    review_steps = Column(JSONB, nullable=False, default=list)
+    evidence = Column(JSONB, nullable=False, default=dict)
+    status = Column(Text, nullable=False, default="active", index=True)
+    source = Column(Text, nullable=False, default="supervity_orchestrator")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class DisruptionNotice(Base):

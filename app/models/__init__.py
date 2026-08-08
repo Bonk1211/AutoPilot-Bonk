@@ -1,5 +1,6 @@
 # app/models/__init__.py
 from .audit import AuditCategory, AuditLog, AuditSeverity
+from .chat import ChatMessage, ChatThread
 from .commandcenter import (
     CustomerImpact,
     Incident,
@@ -8,7 +9,7 @@ from .commandcenter import (
     ResourceReservation,
 )
 from .datamanager import IntegrationHealth
-from .insights import DisruptionNotice, ResolutionLog, SupplierTier
+from .insights import AIInsight, DisruptionNotice, ResolutionLog, SupplierTier
 from .item import Item
 from .policies import Config, PolicyEvaluation
 from .settings import Settings
@@ -18,6 +19,9 @@ __all__ = [
     "AuditCategory",
     "AuditLog",
     "AuditSeverity",
+    "AIInsight",
+    "ChatMessage",
+    "ChatThread",
     "Config",
     "CustomerImpact",
     "DecisionMemory",

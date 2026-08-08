@@ -9,7 +9,10 @@ const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || ''
  *                 The endpoint should include the '/api' prefix.
  * @param options Standard fetch options (method, body, etc.).
  */
-async function apiClientFetch<T = unknown>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function apiClientFetch<T = unknown>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
   const session = await getSession()
 
   const headers = new Headers(options.headers || {})
@@ -43,6 +46,34 @@ async function apiClientFetch<T = unknown>(endpoint: string, options: RequestIni
   return response.json() as Promise<T>
 }
 
+async function apiClientStream(
+  endpoint: string,
+  data?: unknown,
+  options: RequestInit = {}
+): Promise<Response> {
+  const session = await getSession()
+  const headers = new Headers(options.headers || {})
+  headers.set('Accept', 'text/event-stream')
+  headers.set('Content-Type', 'application/json')
+  if (session?.accessToken) {
+    headers.set('Authorization', `Bearer ${session.accessToken}`)
+  }
+
+  const response = await fetch(`${API_URL}${BASE_PATH}${endpoint}`, {
+    ...options,
+    method: 'POST',
+    headers,
+    body: data ? JSON.stringify(data) : undefined,
+  })
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({
+      detail: response.statusText,
+    }))
+    throw new Error(errorData.detail || 'Unable to open the live stream.')
+  }
+  return response
+}
+
 /**
  * API client with convenience methods for common HTTP operations.
  */
@@ -57,7 +88,11 @@ export const apiClient = {
   /**
    * Perform a POST request.
    */
-  post: <T = unknown>(endpoint: string, data?: unknown, options?: RequestInit): Promise<T> => {
+  post: <T = unknown>(
+    endpoint: string,
+    data?: unknown,
+    options?: RequestInit
+  ): Promise<T> => {
     return apiClientFetch<T>(endpoint, {
       ...options,
       method: 'POST',
@@ -69,10 +104,21 @@ export const apiClient = {
     })
   },
 
+  /** Open an authenticated POST response without buffering its event stream. */
+  stream: (
+    endpoint: string,
+    data?: unknown,
+    options?: RequestInit
+  ): Promise<Response> => apiClientStream(endpoint, data, options),
+
   /**
    * Perform a PUT request.
    */
-  put: <T = unknown>(endpoint: string, data?: unknown, options?: RequestInit): Promise<T> => {
+  put: <T = unknown>(
+    endpoint: string,
+    data?: unknown,
+    options?: RequestInit
+  ): Promise<T> => {
     return apiClientFetch<T>(endpoint, {
       ...options,
       method: 'PUT',
@@ -87,7 +133,11 @@ export const apiClient = {
   /**
    * Perform a PATCH request.
    */
-  patch: <T = unknown>(endpoint: string, data?: unknown, options?: RequestInit): Promise<T> => {
+  patch: <T = unknown>(
+    endpoint: string,
+    data?: unknown,
+    options?: RequestInit
+  ): Promise<T> => {
     return apiClientFetch<T>(endpoint, {
       ...options,
       method: 'PATCH',
@@ -102,7 +152,10 @@ export const apiClient = {
   /**
    * Perform a DELETE request.
    */
-  delete: <T = unknown>(endpoint: string, options?: RequestInit): Promise<T> => {
+  delete: <T = unknown>(
+    endpoint: string,
+    options?: RequestInit
+  ): Promise<T> => {
     return apiClientFetch<T>(endpoint, { ...options, method: 'DELETE' })
   },
 }

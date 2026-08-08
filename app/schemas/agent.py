@@ -11,6 +11,9 @@ class AgentTriggerRequest(BaseModel):
     source: str = "command-center"
     workflow_id: str | None = None
     context: dict[str, Any] = Field(default_factory=dict)
+    # Overrides for the workflow's declared inputs; anything omitted falls back
+    # to the default the workflow itself publishes.
+    inputs: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def require_prompt(self):

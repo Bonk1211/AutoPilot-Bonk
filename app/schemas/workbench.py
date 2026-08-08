@@ -8,6 +8,36 @@ from pydantic import BaseModel, Field
 class WorkbenchQueueResponse(BaseModel):
     queue: list[dict[str, Any]]
     count: int
+    local_count: int = 0
+    supervity_count: int = 0
+    warning: str | None = None
+
+
+class WorkbenchAuditEvent(BaseModel):
+    id: str
+    run_id: str
+    workflow_name: str | None = None
+    step_id: str | None = None
+    step_name: str
+    phase: str
+    status: str
+    attempt: int | None = None
+    message: str
+    output: Any = None
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class WorkbenchAuditResponse(BaseModel):
+    incident_id: str
+    runs: list[dict[str, Any]]
+    events: list[WorkbenchAuditEvent]
+    matched: bool
+
+
+class WorkbenchFormResponse(BaseModel):
+    form_id: str
+    html: str
 
 
 class WorkbenchResolution(BaseModel):

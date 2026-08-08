@@ -40,6 +40,7 @@ from .routers import (
     agent_router,
     audit_router,
     auth_router,
+    chat_router,
     commandcenter_router,
     datamanager_router,
     examples_router,
@@ -177,6 +178,9 @@ api_router.include_router(datamanager_router)
 
 # Supervity Auto workflow proxy
 api_router.include_router(agent_router)
+
+# AI Manager conversation history (one thread per use case)
+api_router.include_router(chat_router)
 
 
 # =============================================================================

@@ -17,6 +17,9 @@ import { Icons } from '@/components/ui/icons'
 
 interface LiveInsight {
   id: string
+  incidentId?: string
+  reviewFormId?: string
+  workflowRunId?: string
   category: string
   title: string
   description: string
@@ -24,8 +27,17 @@ interface LiveInsight {
   confidence?: number
   suggestedAction?: string
   actionType?: string
+  reviewSteps: ReviewStep[]
   evidence: Record<string, unknown>
   createdAt?: string
+}
+
+interface ReviewStep {
+  order: number
+  title: string
+  instruction: string
+  reason?: string
+  expectedOutcome?: string
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -38,6 +50,8 @@ const asNumber = (value: unknown) => {
   const parsed = typeof value === 'number' ? value : Number(value)
   return Number.isFinite(parsed) ? parsed : undefined
 }
+const asArray = (value: unknown): unknown[] =>
+  Array.isArray(value) ? value : []
 const titleCase = (value: string) =>
   value
     .replace(/[_-]+/g, ' ')
@@ -72,6 +86,9 @@ function normaliseInsight(
   ).toLowerCase()
   return {
     id: asString(row.id ?? row.insight_id, `insight-${index}`),
+    incidentId: asString(row.incident_id) || undefined,
+    reviewFormId: asString(row.review_form_id) || undefined,
+    workflowRunId: asString(row.workflow_run_id) || undefined,
     category,
     title: asString(row.title ?? row.headline ?? row.name, titleCase(category)),
     description: asString(
@@ -84,6 +101,24 @@ function normaliseInsight(
       asString(row.suggested_action ?? row.recommendation ?? row.action) ||
       undefined,
     actionType: asString(row.action_type) || undefined,
+    reviewSteps: asArray(row.review_steps)
+      .map((value, stepIndex) => {
+        const step = asRecord(value)
+        return {
+          order:
+            asNumber(step.order ?? step.step ?? step.step_number) ??
+            stepIndex + 1,
+          title: asString(step.title ?? step.name, `Step ${stepIndex + 1}`),
+          instruction: asString(
+            step.instruction ?? step.action ?? step.description,
+            'Review the available case evidence.'
+          ),
+          reason: asString(step.reason ?? step.why) || undefined,
+          expectedOutcome:
+            asString(step.expected_outcome ?? step.outcome) || undefined,
+        }
+      })
+      .sort((a, b) => a.order - b.order),
     evidence,
     createdAt:
       asString(row.created_at ?? row.generated_at ?? row.ts) || undefined,
@@ -114,15 +149,24 @@ export default function AIInsightsPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string>()
   const [generatedAt, setGeneratedAt] = useState<Date>()
+  const [source, setSource] = useState('unknown')
+  const [warning, setWarning] = useState<string>()
   const router = useRouter()
 
   const loadInsights = useCallback(async () => {
     setIsLoading(true)
     setError(undefined)
+    setWarning(undefined)
     try {
       const payload = await apiClient.get<unknown>('/api/insights')
+      const metadata = asRecord(payload)
       setInsights(collectInsights(payload).map(normaliseInsight))
-      setGeneratedAt(new Date())
+      setSource(asString(metadata.source, 'unknown'))
+      setWarning(asString(metadata.warning) || undefined)
+      const serverGeneratedAt = asString(metadata.generated_at)
+      setGeneratedAt(
+        serverGeneratedAt ? new Date(serverGeneratedAt) : new Date()
+      )
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -170,14 +214,14 @@ export default function AIInsightsPage() {
       <div className='flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between'>
         <div>
           <p className='text-micro uppercase text-brand-cornflower'>
-            Generated from operational data
+            Stored human-review guidance
           </p>
           <h1 className='font-display text-display-3 font-bold tracking-tight text-primary'>
             AI Insights
           </h1>
           <p className='mt-2 max-w-3xl text-muted-foreground'>
-            Supplier delay patterns, at-risk POs, demand anomalies, source
-            exposure, contract windows, and contention outcomes.
+            Read orchestrator-generated insights and step-by-step review
+            instructions stored in Supabase.
           </p>
         </div>
         <Button
@@ -185,17 +229,22 @@ export default function AIInsightsPage() {
           onClick={() => void loadInsights()}
           disabled={isLoading}
         >
-          <Icons.sparkles
+          <Icons.refresh
             className={cn('h-4 w-4', isLoading && 'animate-pulse')}
             strokeWidth={1.5}
           />
-          Refresh analysis
+          Refresh insights
         </Button>
       </div>
 
       {error && (
         <div className='rounded-xl border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive'>
           {error}
+        </div>
+      )}
+      {warning && (
+        <div className='rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-700'>
+          {warning}
         </div>
       )}
 
@@ -212,6 +261,11 @@ export default function AIInsightsPage() {
               {generatedAt
                 ? `Refreshed ${generatedAt.toLocaleTimeString()}`
                 : 'Awaiting backend'}
+            </p>
+            <p className='mt-1 text-xs text-muted-foreground'>
+              {source === 'supabase'
+                ? 'Supabase · orchestrator generated'
+                : titleCase(source)}
             </p>
           </CardContent>
         </Card>
@@ -285,7 +339,8 @@ export default function AIInsightsPage() {
               No generated insights
             </h2>
             <p className='mt-2 text-sm text-muted-foreground'>
-              The API has not returned observations for this view yet.
+              No active insight records are stored in Supabase yet. Configure
+              the orchestrator to write into the ai_insights table.
             </p>
           </CardContent>
         </Card>
@@ -324,6 +379,43 @@ export default function AIInsightsPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className='space-y-4'>
+                  {insight.reviewSteps.length > 0 && (
+                    <div className='rounded-xl border border-border bg-muted/20 p-4'>
+                      <p className='text-micro uppercase text-muted-foreground'>
+                        Human review steps
+                      </p>
+                      <ol className='mt-4 space-y-4'>
+                        {insight.reviewSteps.map((step) => (
+                          <li
+                            key={`${insight.id}-step-${step.order}`}
+                            className='flex gap-3'
+                          >
+                            <span className='flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary font-display text-xs font-semibold text-primary-foreground'>
+                              {step.order}
+                            </span>
+                            <div className='min-w-0'>
+                              <p className='text-sm font-semibold text-foreground'>
+                                {step.title}
+                              </p>
+                              <p className='mt-1 text-xs leading-5 text-muted-foreground'>
+                                {step.instruction}
+                              </p>
+                              {step.reason && (
+                                <p className='mt-1 text-[11px] leading-5 text-muted-foreground'>
+                                  Why: {step.reason}
+                                </p>
+                              )}
+                              {step.expectedOutcome && (
+                                <p className='mt-1 text-[11px] font-medium leading-5 text-primary'>
+                                  Expected: {step.expectedOutcome}
+                                </p>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                   {Object.keys(insight.evidence).length > 0 && (
                     <div className='flex flex-wrap gap-2'>
                       {Object.entries(insight.evidence)
@@ -349,8 +441,12 @@ export default function AIInsightsPage() {
                   )}
                   <div className='flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between'>
                     <div className='text-xs text-muted-foreground'>
+                      {insight.incidentId && (
+                        <span>Case {insight.incidentId}</span>
+                      )}
                       {insight.confidence != null && (
                         <span>
+                          {insight.incidentId ? ' · ' : ''}
                           {Math.round(
                             insight.confidence *
                               (insight.confidence <= 1 ? 100 : 1)
@@ -360,8 +456,15 @@ export default function AIInsightsPage() {
                       )}
                       {insight.createdAt && (
                         <span>
-                          {insight.confidence != null ? ' · ' : ''}
+                          {insight.incidentId || insight.confidence != null
+                            ? ' · '
+                            : ''}
                           {new Date(insight.createdAt).toLocaleString()}
+                        </span>
+                      )}
+                      {insight.workflowRunId && (
+                        <span title={insight.workflowRunId}>
+                          {' · '}Run {insight.workflowRunId.slice(0, 8)}
                         </span>
                       )}
                     </div>
