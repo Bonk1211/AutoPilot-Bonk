@@ -197,7 +197,7 @@ async def get_agent_activity(
 
     incidents = (
         db.query(Incident)
-        .order_by(Incident.updated_at.desc(), Incident.created_at.desc())
+        .order_by(Incident.updated_at.desc(), Incident.received_at.desc())
         .limit(limit)
         .all()
     )

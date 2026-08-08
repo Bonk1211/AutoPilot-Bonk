@@ -1,6 +1,10 @@
-"""Runtime policy configuration and evaluation models."""
+"""Runtime policy configuration and evaluation models.
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, Integer, String, Text, func
+Mapped to the live Supabase tables the Auto pipeline reads for governance.
+"""
+
+from sqlalchemy import BigInteger, Column, DateTime, Text
+from sqlalchemy.dialects.postgresql import JSONB
 
 from ..core.database import Base
 
@@ -8,23 +12,19 @@ from ..core.database import Base
 class Config(Base):
     __tablename__ = "config"
 
-    key = Column(String(255), primary_key=True, index=True)
-    value = Column(JSON, nullable=False)
+    key = Column(Text, primary_key=True)
+    # Values are stored as text; value_type ("number" | "string") says how to read them.
+    value = Column(Text)
+    value_type = Column(Text)
     description = Column(Text)
-    category = Column(String(100), default="governance")
-    is_active = Column(Boolean, nullable=False, default=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
 
 
 class PolicyEvaluation(Base):
     __tablename__ = "policy_evaluations"
 
-    id = Column(Integer, primary_key=True, index=True)
-    policy_key = Column(String(255), index=True, nullable=False)
-    incident_id = Column(String(255), index=True)
-    inputs = Column(JSON)
-    outcome = Column(String(255), nullable=False)
-    ts = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    id = Column(BigInteger, primary_key=True)
+    policy_key = Column(Text)
+    incident_id = Column(Text)
+    inputs = Column(JSONB)
+    outcome = Column(Text)
+    created_at = Column(DateTime(timezone=True))

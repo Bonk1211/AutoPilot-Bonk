@@ -39,9 +39,8 @@ async def update_policy(
         raise HTTPException(status_code=404, detail="Policy not found")
 
     old_value = policy.value
-    policy.value = update.value
-    if update.is_active is not None:
-        policy.is_active = update.is_active
+    # config.value is a text column; value_type records how to interpret it.
+    policy.value = str(update.value)
     db.commit()
     db.refresh(policy)
 
@@ -52,7 +51,7 @@ async def update_policy(
         category="settings",
         resource_type="config",
         resource_id=policy.key,
-        metadata={"old_value": old_value, "new_value": update.value},
+        metadata={"old_value": old_value, "new_value": policy.value},
         request=request,
     )
     return {"policy": model_to_dict(policy)}
@@ -65,7 +64,7 @@ def list_policy_evaluations(
 ):
     evaluations = (
         db.query(PolicyEvaluation)
-        .order_by(PolicyEvaluation.ts.desc())
+        .order_by(PolicyEvaluation.created_at.desc())
         .limit(limit)
         .all()
     )

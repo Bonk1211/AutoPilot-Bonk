@@ -1,6 +1,10 @@
-"""Source-data models used to derive operational insights."""
+"""Source-data models used to derive operational insights.
 
-from sqlalchemy import Column, DateTime, Numeric, String, Text
+Mapped to the live Supabase tables the Auto pipeline writes to.
+"""
+
+from sqlalchemy import BigInteger, Column, DateTime, Integer, Text
+from sqlalchemy.dialects.postgresql import JSONB
 
 from ..core.database import Base
 
@@ -8,25 +12,38 @@ from ..core.database import Base
 class DisruptionNotice(Base):
     __tablename__ = "disruption_notices"
 
-    notice_id = Column(String(255), primary_key=True, index=True)
-    received_at = Column(DateTime(timezone=True), index=True)
-    channel = Column(String(100))
-    supplier_id = Column(String(255), index=True)
-    item_number = Column(String(255), index=True)
-    notice_type = Column(String(100), index=True)
+    notice_id = Column(Text, primary_key=True)
+    # Upstream writes received_at and confidence as text, not timestamp/numeric.
+    received_at = Column(Text)
+    channel = Column(Text)
+    supplier_id = Column(Integer)
+    item_number = Column(Text)
+    notice_type = Column(Text)
     message_body = Column(Text)
-    severity = Column(String(50), index=True)
-    confidence = Column(Numeric(8, 4))
+    severity = Column(Text)
+    confidence = Column(Text)
 
 
 class SupplierTier(Base):
-    __tablename__ = "Supplier_Tiers"
+    __tablename__ = "supplier_tiers"
 
-    id = Column(String(255), primary_key=True, index=True)
-    parent_supplier_id = Column(String(255), index=True)
-    depends_on_supplier_id = Column(String(255), index=True)
-    parent_tier = Column(String(50))
-    depends_on_tier = Column(String(50))
-    component = Column(String(500))
-    criticality = Column(String(50), index=True)
+    id = Column(Text, primary_key=True)
+    parent_supplier_id = Column(Integer)
+    depends_on_supplier_id = Column(Integer)
+    parent_tier = Column(Text)
+    depends_on_tier = Column(Text)
+    component = Column(Text)
+    criticality = Column(Text)
+    created_at = Column(DateTime(timezone=True))
+
+
+class ResolutionLog(Base):
+    __tablename__ = "resolution_log"
+
+    id = Column(BigInteger, primary_key=True)
+    incident_id = Column(Text)
+    attempt = Column(Text)
+    tactic = Column(Text)
+    result = Column(Text)
+    detail = Column(JSONB)
     created_at = Column(DateTime(timezone=True))

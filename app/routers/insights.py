@@ -7,12 +7,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ..core.database import get_db
-from ..models.commandcenter import IncidentLedger
-from ..models.insights import DisruptionNotice, SupplierTier
+from ..models.insights import DisruptionNotice, ResolutionLog, SupplierTier
 from ..schemas.insights import InsightListResponse
 from ._utils import number
 
 router = APIRouter(prefix="/insights", tags=["Insights"])
+
+FAILED_RESULTS = {"failed", "error", "blocked"}
 
 
 def _severity_for_count(count: int) -> str:
@@ -26,9 +27,9 @@ def _severity_for_count(count: int) -> str:
 @router.get("", response_model=InsightListResponse)
 def get_insights(db: Session = Depends(get_db)):
     """Generate repeatable observations without template/demo data."""
-    ledger = db.query(IncidentLedger).all()
     notices = db.query(DisruptionNotice).all()
     supplier_tiers = db.query(SupplierTier).all()
+    resolutions = db.query(ResolutionLog).all()
     generated_at = datetime.now(timezone.utc).isoformat()
     insights: list[dict] = []
 
@@ -39,9 +40,10 @@ def get_insights(db: Session = Depends(get_db)):
             for row in notices
             if (row.notice_type or "unknown").lower() == notice_type
         ]
+        scored = [row for row in related if row.confidence is not None]
         average_confidence = (
-            sum(number(row.confidence) for row in related) / len(related)
-            if related
+            sum(number(row.confidence) for row in scored) / len(scored)
+            if scored
             else None
         )
         insights.append(
@@ -94,25 +96,24 @@ def get_insights(db: Session = Depends(get_db)):
             }
         )
 
+    # incident_ledger carries no status upstream; resolution attempts hold the outcome.
     failed_events = [
-        row
-        for row in ledger
-        if (row.status or "").lower() in {"failed", "error", "blocked"}
+        row for row in resolutions if (row.result or "").lower() in FAILED_RESULTS
     ]
     if failed_events:
         affected_incidents = {row.incident_id for row in failed_events}
         insights.append(
             {
-                "id": "ledger-failures",
+                "id": "resolution-failures",
                 "category": "agent_reliability",
-                "title": "Agent execution failures need review",
+                "title": "Recovery attempts need review",
                 "description": (
-                    f"{len(failed_events)} failed ledger events affect "
+                    f"{len(failed_events)} failed resolution attempts affect "
                     f"{len(affected_incidents)} incidents."
                 ),
                 "severity": "high",
                 "suggested_action": (
-                    "Inspect the failed phases and retry recoverable runs."
+                    "Inspect the failed tactics and retry recoverable runs."
                 ),
                 "action_type": "workbench_review",
                 "evidence": {

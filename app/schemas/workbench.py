@@ -20,7 +20,7 @@ class WorkbenchResolution(BaseModel):
 
 
 class WorkbenchResolutionResponse(BaseModel):
-    id: str
+    id: int
     incident_id: str
     status: str
     decision: str

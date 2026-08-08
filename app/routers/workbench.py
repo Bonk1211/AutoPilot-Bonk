@@ -40,7 +40,7 @@ def list_queue(
 
 @router.post("/{id}/resolve", response_model=WorkbenchResolutionResponse)
 async def resolve_queue_item(
-    id: str,
+    id: int,
     resolution: WorkbenchResolution,
     request: Request,
     db: Session = Depends(get_db),
@@ -62,20 +62,16 @@ async def resolve_queue_item(
 
     decision = resolution.resolution or resolution.decision
     decided_by = user.get("email") or user.get("preferred_username") or user.get("sub")
+    # decision_memory has no actor column upstream; the audit log below keeps that trail.
     memory = DecisionMemory(
         incident_id=item.incident_id,
-        escalation_id=item.id,
-        decision=decision,
-        selected_option_id=resolution.selected_option_id,
-        modification=resolution.modification,
-        notes=resolution.notes,
-        decided_by=decided_by,
-        context=resolution.context,
+        options_offered=item.options,
+        choice=decision,
+        note=resolution.notes or resolution.modification,
+        outcome=resolution.selected_option_id,
+        decided_at=datetime.now(timezone.utc),
     )
     item.status = "resolved"
-    item.resolution = decision
-    item.selected_option_id = resolution.selected_option_id
-    item.resolution_notes = resolution.notes or resolution.modification
     item.resolved_at = datetime.now(timezone.utc)
     db.add(memory)
     db.commit()
@@ -86,11 +82,12 @@ async def resolve_queue_item(
         actor=user,
         category="data",
         resource_type="escalation_queue",
-        resource_id=item.id,
+        resource_id=str(item.id),
         metadata={
             "incident_id": item.incident_id,
             "decision": decision,
             "selected_option_id": resolution.selected_option_id,
+            "decided_by": decided_by,
         },
         request=request,
     )

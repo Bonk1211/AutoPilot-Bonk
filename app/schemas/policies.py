@@ -14,7 +14,6 @@ class PolicyUpdate(BaseModel):
     id: str | None = None
     key: str
     value: Any
-    is_active: bool | None = None
 
 
 class PolicyUpdateResponse(BaseModel):
