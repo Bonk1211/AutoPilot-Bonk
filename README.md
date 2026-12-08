@@ -48,7 +48,7 @@ Before you begin, make sure you have these installed on your machine:
 **macOS (Terminal) / Windows (PowerShell / Git Bash):**
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/Bonk1211/AutoPilot-Bonk.git
 cd AutoPilot-Bonk
 ```
 
@@ -560,3 +560,4 @@ database containing the operational pipeline tables when running the full suite.
 | **Orchestration** | Supervity Auto               | Long-running workflows and human-review forms  |
 | **Markdown**      | React Markdown + remark-gfm  | Safe, readable AI Manager responses            |
 | **Containers**    | Docker + Docker Compose      | Development environment                        |
+
